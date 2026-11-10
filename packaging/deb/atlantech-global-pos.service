@@ -1,0 +1,16 @@
+[Unit]
+Description=Atlantech Global POS (Docker Compose)
+Documentation=https://pos.atlantechglobal.com/docs
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=900
+ExecStart=/usr/bin/docker compose --project-name atlantech-global-pos --env-file /etc/atlantech-global-pos/atlantech-global-pos.env -f /usr/lib/atlantech-global-pos/docker-compose.yml up -d --remove-orphans
+ExecStop=/usr/bin/docker compose --project-name atlantech-global-pos --env-file /etc/atlantech-global-pos/atlantech-global-pos.env -f /usr/lib/atlantech-global-pos/docker-compose.yml down
+
+[Install]
+WantedBy=multi-user.target
