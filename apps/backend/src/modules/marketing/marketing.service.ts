@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { jsonNumbers } from '../../common/json-array';
 import { Prisma } from '@prisma/client';
 import type {
   CampaignDto,
@@ -157,7 +158,11 @@ export class MarketingService {
       where: { branchId, isActive: true },
     });
     for (const p of promos) {
-      if (!promotionActive({ ...p, value: Number(p.value) }, day, minute))
+      if (!promotionActive(
+          { ...p, value: Number(p.value), daysOfWeek: jsonNumbers(p.daysOfWeek) },
+          day,
+          minute,
+        ))
         continue;
       const amount = discountAmount(p.kind, Number(p.value), subtotal);
       if (amount > best.amount) best = { amount, promotionName: p.name };
@@ -202,10 +207,10 @@ export class MarketingService {
   /** Counts one use, atomically refusing once the limit is reached. */
   async redeemCoupon(tx: Prisma.TransactionClient, couponId: string) {
     const updated = await tx.$executeRaw`
-      UPDATE "coupons" SET "usedCount" = "usedCount" + 1
-      WHERE "id" = ${couponId}
-        AND "isActive" = true
-        AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")`;
+      UPDATE \`coupons\` SET \`usedCount\` = \`usedCount\` + 1
+      WHERE \`id\` = ${couponId}
+        AND \`isActive\` = true
+        AND (\`usageLimit\` IS NULL OR \`usedCount\` < \`usageLimit\`)`;
     if (updated === 0)
       throw new ConflictException('This coupon has just been fully used');
   }

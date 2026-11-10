@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { dumpDatabase, restoreDatabase } from './mysql-dump';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import * as fs from 'node:fs/promises';
@@ -58,7 +59,7 @@ function mask(value: string): string {
  * (`backup.manage`, checked by the controller's `@Auth()`) instead of
  * zulivio's `RolesGuard` + `Role.MASTER_OWNER` enum check.
  *
- * Instance-wide by design — a `pg_dump` of the shared Postgres instance
+ * Instance-wide by design — a `mysqldump` of the shared MySQL database
  * covers every `Restaurant` row, not one tenant, so there is no
  * restaurantId/branchId to scope any of this to. See `requireOwner()`
  * below for why *restore* specifically gets an extra, deliberately
@@ -361,14 +362,8 @@ export class BackupService {
     }
 
     try {
-      // Custom format: compressed single file, restorable with
-      // `pg_restore --clean --if-exists` for a clean overwrite on restore.
-      await execFileAsync('pg_dump', [
-        '--format=custom',
-        '--file',
-        dbDumpPath,
-        process.env.DATABASE_URL!,
-      ]);
+      // mysqldump output; restoreDatabase() replays it (drops/recreates tables).
+      await dumpDatabase(dbDumpPath);
 
       const uploadsExist = fsSync.existsSync(uploadRoot);
       if (uploadsExist) {
@@ -563,12 +558,7 @@ export class BackupService {
     );
     try {
       const dbDumpPath = path.join(workDir, 'db.dump');
-      await execFileAsync('pg_dump', [
-        '--format=custom',
-        '--file',
-        dbDumpPath,
-        process.env.DATABASE_URL!,
-      ]);
+      await dumpDatabase(dbDumpPath);
       const uploadRoot = uploadsDir();
       let uploadsArchivePath: string | null = null;
       if (fsSync.existsSync(uploadRoot)) {
@@ -659,14 +649,7 @@ export class BackupService {
 
     try {
       await this.downloadTo(s3, config.bucket, record.s3KeyDb, dbDumpPath);
-      await execFileAsync('pg_restore', [
-        '--clean',
-        '--if-exists',
-        '--no-owner',
-        '--dbname',
-        process.env.DATABASE_URL!,
-        dbDumpPath,
-      ]);
+      await restoreDatabase(dbDumpPath);
 
       if (record.s3KeyUploads) {
         await this.downloadTo(

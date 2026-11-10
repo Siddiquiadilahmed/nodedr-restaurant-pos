@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { jsonHas } from '../../common/json-array';
 import http from 'node:http';
 import https from 'node:https';
 import {
@@ -83,7 +84,7 @@ export class WebhooksService {
       where: {
         restaurantId: branch.restaurantId,
         isActive: true,
-        events: { has: event },
+        events: jsonHas(event),
       },
     });
     return n > 0;
@@ -91,7 +92,7 @@ export class WebhooksService {
 
   async emit(restaurantId: string, event: WebhookEvent, data: object) {
     const endpoints = await this.prisma.webhookEndpoint.findMany({
-      where: { restaurantId, isActive: true, events: { has: event } },
+      where: { restaurantId, isActive: true, events: jsonHas(event) },
       select: { id: true },
     });
     if (endpoints.length === 0) return;

@@ -50,13 +50,16 @@ export class OperationsService {
     const [rows, tz] = await Promise.all([
       this.prisma.equipment.findMany({
         where: { branchId, isActive: true },
-        orderBy: [
-          { nextDueAt: { sort: 'asc', nulls: 'last' } },
-          { name: 'asc' },
-        ],
+        orderBy: [{ nextDueAt: 'asc' }, { name: 'asc' }],
       }),
       this.time.tzForBranch(branchId),
     ]);
+    // MySQL sorts NULLs first on ASC and Prisma has no `nulls: 'last'` there,
+    // so move equipment with no due date to the end here.
+    rows.sort(
+      (a, b) =>
+        Number(a.nextDueAt === null) - Number(b.nextDueAt === null),
+    );
     const today = localDate(new Date(), tz);
     return rows.map((e) => {
       const due = e.nextDueAt?.toISOString().slice(0, 10) ?? null;

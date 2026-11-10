@@ -13,9 +13,9 @@ export class CustomersService {
         ...(search
           ? {
               OR: [
-                { name: { contains: search, mode: 'insensitive' } },
+                { name: { contains: search } },
                 { phone: { contains: search } },
-                { email: { contains: search, mode: 'insensitive' } },
+                { email: { contains: search } },
               ],
             }
           : {}),

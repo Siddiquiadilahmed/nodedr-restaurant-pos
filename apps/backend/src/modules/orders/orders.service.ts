@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { jsonHas } from '../../common/json-array';
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import {
@@ -279,7 +280,7 @@ export class OrdersService {
           where: {
             branchId,
             isActive: true,
-            pincodes: { has: dto.delivery.pincode },
+            pincodes: jsonHas(dto.delivery.pincode),
           },
         });
         if (!zone) {

@@ -4,11 +4,12 @@
 // just a Branch row, not a different deployment mode).
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-1.1.x", "debian-openssl-3.0.x", "rhel-openssl-1.0.x", "rhel-openssl-3.0.x"]
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
   url      = env("DATABASE_URL")
 }
 
@@ -42,21 +43,21 @@ enum TaxMode {
 
 model Restaurant {
   id        String  @id @default(cuid())
-  name      String
-  legalName String?
+  name      String @db.Text
+  legalName String? @db.Text
   // The restaurant's own branding, shown in the app shell (sidebar header,
   // login screen) in place of the Atlantech Global POS product mark — this is
   // white-label self-hosted software, so the operator's brand should lead;
   // the product name stays as a small credit line instead (see BrandFooter).
-  logoUrl   String?
+  logoUrl   String? @db.Text
   currency  String  @default("INR")
   timezone  String  @default("Asia/Kolkata")
 
   // UPI payee for the dynamic QR shown at checkout and on the customer
   // display (NPCI deep link, see apps/web/lib/upi.ts). Optional: when unset
   // the UPI method still works, it just shows no QR.
-  upiVpa       String?
-  upiPayeeName String?
+  upiVpa       String? @db.Text
+  upiPayeeName String? @db.Text
 
   // Loyalty program config — previously hardcoded constants in
   // OrdersService, now per-restaurant and settings-editable. Point value
@@ -99,10 +100,10 @@ model Branch {
   verifactuSettings VerifactuSettings?
   verifactuRecords  VerifactuRecord[]
 
-  name      String
-  address   String?
-  phone     String?
-  gstNumber String?
+  name      String @db.Text
+  address   String? @db.Text
+  phone     String? @db.Text
+  gstNumber String? @db.Text
 
   // Multi-region tax config (2026-09-27). country is an ISO 3166-1 alpha-2
   // code driving default currency/locale suggestions in the UI; it does not
@@ -117,8 +118,8 @@ model Branch {
   country   String    @default("IN")
   taxRegime TaxRegime @default(INDIA_GST)
   taxMode   TaxMode   @default(INCLUSIVE)
-  taxLabel  String?
-  taxId     String?
+  taxLabel  String? @db.Text
+  taxId     String? @db.Text
 
   // Online order / table-booking handling: false = staff must accept each
   // one from the dashboard; true = accepted automatically on arrival.
@@ -142,7 +143,7 @@ model Branch {
   // "USB" = printer attached to the machine running the backend; "NETWORK" =
   // raw ESC/POS over TCP to printerHost:printerPort (usually 9100).
   printerConnection   String  @default("USB")
-  printerHost         String?
+  printerHost         String? @db.Text
   printerPort         Int     @default(9100)
 
   isActive  Boolean  @default(true)
@@ -192,8 +193,8 @@ model Branch {
 model Permission {
   id       String @id @default(cuid())
   key      String @unique // e.g. "orders.create", "menu.manage"
-  label    String
-  category String // grouping for the settings UI, e.g. "Orders", "Inventory"
+  label    String @db.Text
+  category String @db.Text // grouping for the settings UI, e.g. "Orders", "Inventory"
 
   roles RolePermission[]
 
@@ -206,7 +207,7 @@ model Role {
   restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
 
   name      String
-  label     String
+  label     String @db.Text
   isSystem  Boolean  @default(true) // seeded default role vs. custom role
   createdAt DateTime @default(now())
 
@@ -235,15 +236,15 @@ model User {
   roleId String
   role   Role   @relation(fields: [roleId], references: [id])
 
-  name                    String
+  name                    String @db.Text
   email                   String?
-  phone                   String?
-  passwordHash            String
-  pinHash                 String? // quick-switch PIN login on a shared terminal
+  phone                   String? @db.Text
+  passwordHash            String @db.Text
+  pinHash                 String? @db.Text // quick-switch PIN login on a shared terminal
   isActive                Boolean  @default(true)
-  twoFactorSecret         String? // AES-GCM sealed TOTP secret (see auth/totp.ts)
+  twoFactorSecret         String? @db.Text // AES-GCM sealed TOTP secret (see auth/totp.ts)
   twoFactorEnabled        Boolean  @default(false)
-  twoFactorRecoveryHashes String[] @default([]) // bcrypt hashes of unused one-time recovery codes
+  twoFactorRecoveryHashes Json @default("[]") // bcrypt hashes of unused one-time recovery codes
   twoFactorLastStep       Int? // last accepted TOTP step: a code works once
 
   createdAt DateTime @default(now())
@@ -299,9 +300,9 @@ model StaffApiKey {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  name       String
+  name       String @db.Text
   tokenHash  String    @unique
-  lastFour   String
+  lastFour   String @db.Text
   lastUsedAt DateTime?
   revokedAt  DateTime?
   createdAt  DateTime  @default(now())
@@ -322,10 +323,10 @@ model IntegrationApiKey {
   branchId     String?
   branch       Branch?    @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name      String
+  name      String @db.Text
   tokenHash String   @unique
-  lastFour  String
-  scopes    String[]
+  lastFour  String @db.Text
+  scopes    Json
 
   createdById String
   createdBy   User   @relation("IntegrationApiKeyCreatedBy", fields: [createdById], references: [id])
@@ -353,7 +354,7 @@ model AuditLog {
   id        String   @id @default(cuid())
   userId    String?
   user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  action    String
+  action    String @db.Text
   entity    String
   entityId  String?
   metadata  Json?
@@ -381,11 +382,11 @@ model Notification {
   recipientUserId String?
   recipient       User?   @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
 
-  type     String
-  title    String
-  body     String
-  entity   String?
-  entityId String?
+  type     String @db.Text
+  title    String @db.Text
+  body     String @db.Text
+  entity   String? @db.Text
+  entityId String? @db.Text
 
   readAt    DateTime?
   createdAt DateTime  @default(now())
@@ -421,16 +422,16 @@ model Backup {
   // (self-hosted restaurant DB + uploads dir) stays well under 2GB. Revisit
   // if a real deployment's dump ever approaches that ceiling.
   sizeBytes    Int?
-  s3KeyDb      String?
-  s3KeyUploads String?
-  sha256       String?
+  s3KeyDb      String? @db.Text
+  s3KeyUploads String? @db.Text
+  sha256       String? @db.Text
 
   // Null for scheduled/cron-triggered runs (see backup.service.ts's
   // @Cron job) — only manual triggers have an actor.
   triggeredById String?
   triggeredBy   User?   @relation("BackupTriggeredBy", fields: [triggeredById], references: [id], onDelete: SetNull)
 
-  failureReason String?
+  failureReason String? @db.Text
   createdAt     DateTime  @default(now())
   verifiedAt    DateTime?
 
@@ -445,14 +446,14 @@ model Backup {
 // env — and never returned by the API after being set (masked in reads).
 model BackupConfig {
   id              String   @id @default("singleton")
-  endpoint        String
-  bucket          String
-  accessKeyId     String
-  secretAccessKey String
+  endpoint        String @db.Text
+  bucket          String @db.Text
+  accessKeyId     String @db.Text
+  secretAccessKey String @db.Text
   region          String   @default("auto")
   intervalDays    Int      @default(3)
   retainCount     Int      @default(2)
-  updatedById     String?
+  updatedById     String? @db.Text
   updatedAt       DateTime @updatedAt
 
   @@map("backup_config")
@@ -475,7 +476,7 @@ model Floor {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name      String
+  name      String @db.Text
   sortOrder Int    @default(0)
 
   tables Table[]
@@ -490,7 +491,7 @@ model Table {
   floor   Floor  @relation(fields: [floorId], references: [id], onDelete: Cascade)
 
   number      String
-  name        String?
+  name        String? @db.Text
   capacity    Int         @default(2)
   status      TableStatus @default(AVAILABLE)
   // When `status` last changed — set automatically by a Prisma middleware
@@ -508,12 +509,12 @@ model Table {
   height   Float   @default(80)
   rotation Float   @default(0)
   shape    String  @default("square") // square | round | rect
-  color    String?
+  color    String? @db.Text
 
   assignedWaiterId String?
   assignedWaiter   User?   @relation("TableWaiter", fields: [assignedWaiterId], references: [id], onDelete: SetNull)
 
-  notes   String?
+  notes   String? @db.Text
   qrToken String? @unique // opaque token embedded in the table's QR code (Phase 2+)
 
   orders          Order[]
@@ -539,7 +540,7 @@ model MenuCategory {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name          String
+  name          String @db.Text
   sortOrder     Int     @default(0)
   isActive      Boolean @default(true)
   // false = still on the POS, but hidden from the QR/online ordering page and
@@ -557,8 +558,8 @@ model KitchenStation {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name        String // e.g. "Main Kitchen", "Tandoor", "Bar", "Dessert Station"
-  printerName String?
+  name        String @db.Text // e.g. "Main Kitchen", "Tandoor", "Bar", "Dessert Station"
+  printerName String? @db.Text
 
   items MenuItem[]
   kots  Kot[]
@@ -611,7 +612,7 @@ model Ingredient {
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
   name         String
-  sku          String?
+  sku          String? @db.Text
   unit         IngredientUnit
   reorderLevel Decimal        @default(0) @db.Decimal(12, 3)
 
@@ -661,13 +662,13 @@ model Supplier {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name        String
-  contactName String?
-  phone       String?
-  email       String?
-  address     String?
-  gstNumber   String?
-  notes       String?
+  name        String @db.Text
+  contactName String? @db.Text
+  phone       String? @db.Text
+  email       String? @db.Text
+  address     String? @db.Text
+  gstNumber   String? @db.Text
+  notes       String? @db.Text
   isActive    Boolean @default(true)
 
   createdAt DateTime @default(now())
@@ -702,7 +703,7 @@ model PurchaseOrder {
   poNumber     String
   status       PurchaseOrderStatus @default(DRAFT)
   expectedDate DateTime?
-  notes        String?
+  notes        String? @db.Text
   totalAmount  Decimal             @default(0) @db.Decimal(12, 2)
 
   createdById String
@@ -747,7 +748,7 @@ model GoodsReceipt {
   supplier        Supplier       @relation(fields: [supplierId], references: [id], onDelete: Restrict)
 
   grnNumber String
-  notes     String?
+  notes     String? @db.Text
 
   receivedById String
   receivedBy   User     @relation("GoodsReceiptReceivedBy", fields: [receivedById], references: [id])
@@ -774,7 +775,7 @@ model GoodsReceiptItem {
 
   quantity    Decimal   @db.Decimal(12, 3)
   unitCost    Decimal   @db.Decimal(12, 4)
-  batchNumber String
+  batchNumber String @db.Text
   expiryDate  DateTime?
   createdAt   DateTime  @default(now())
 
@@ -803,7 +804,7 @@ model PurchaseRequest {
 
   requestNumber String
   status        PurchaseRequestStatus @default(DRAFT)
-  notes         String?
+  notes         String? @db.Text
 
   requestedById String
   requestedBy   User    @relation("PurchaseRequestRequestedBy", fields: [requestedById], references: [id])
@@ -828,7 +829,7 @@ model PurchaseRequestItem {
   ingredient        Ingredient      @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
 
   quantityRequested Decimal @db.Decimal(12, 3)
-  notes             String?
+  notes             String? @db.Text
 
   @@index([purchaseRequestId])
   @@map("purchase_request_items")
@@ -852,7 +853,7 @@ model SupplierQuotation {
   quotationNumber String
   status          QuotationStatus @default(DRAFT)
   validUntil      DateTime?
-  notes           String?
+  notes           String? @db.Text
 
   createdById String
   createdBy   User     @relation("SupplierQuotationCreatedBy", fields: [createdById], references: [id])
@@ -906,7 +907,7 @@ model SupplierInvoice {
   totalAmount   Decimal               @db.Decimal(12, 2)
   amountPaid    Decimal               @default(0) @db.Decimal(12, 2)
   status        SupplierInvoiceStatus @default(UNPAID)
-  notes         String?
+  notes         String? @db.Text
 
   recordedById String
   recordedBy   User     @relation("SupplierInvoiceRecordedBy", fields: [recordedById], references: [id])
@@ -929,7 +930,7 @@ model SupplierPayment {
 
   amount        Decimal       @db.Decimal(12, 2)
   paymentMethod PaymentMethod
-  reference     String?
+  reference     String? @db.Text
   paidAt        DateTime      @default(now())
 
   recordedById String
@@ -950,7 +951,7 @@ model StockBatch {
   goodsReceiptItemId String?           @unique
   goodsReceiptItem   GoodsReceiptItem? @relation(fields: [goodsReceiptItemId], references: [id], onDelete: SetNull)
 
-  batchNumber       String
+  batchNumber       String @db.Text
   quantityReceived  Decimal   @db.Decimal(12, 3)
   quantityRemaining Decimal   @db.Decimal(12, 3)
   unitCost          Decimal   @db.Decimal(12, 4)
@@ -994,7 +995,7 @@ model StockMovement {
 
   type     StockMovementType
   quantity Decimal           @db.Decimal(12, 3) // signed: +in, -out
-  note     String?
+  note     String? @db.Text
   // Set for order-driven movements (checkout consumption / return reversal).
   // Plain column, no FK: the ledger must outlive a deleted order.
   orderId  String?
@@ -1029,7 +1030,7 @@ model WasteLog {
   quantity        Decimal     @db.Decimal(12, 3)
   reason          WasteReason
   unitCostAtWaste Decimal     @db.Decimal(12, 4)
-  notes           String?
+  notes           String? @db.Text
 
   createdById String
   createdBy   User     @relation("WasteLogCreatedBy", fields: [createdById], references: [id])
@@ -1048,10 +1049,10 @@ model MenuItem {
   stationId  String?
   station    KitchenStation? @relation(fields: [stationId], references: [id], onDelete: SetNull)
 
-  name        String
-  sku         String?
-  description String?
-  imageUrl    String?
+  name        String @db.Text
+  sku         String? @db.Text
+  description String? @db.Text
+  imageUrl    String? @db.Text
 
   price          Decimal  @db.Decimal(12, 2) // tax-inclusive selling price (see nodedr-pos GST lesson in ARCHITECTURE.md)
   taxRatePercent Decimal  @default(0) @db.Decimal(5, 2)
@@ -1065,15 +1066,15 @@ model MenuItem {
   isHalal         Boolean    @default(false)
   isGlutenFree    Boolean    @default(false)
   spiceLevel      SpiceLevel @default(NONE)
-  allergens       String[]   @default([])
+  allergens       Json @default("[]")
 
-  availableFrom String? // "HH:mm" — availability window
-  availableTo   String?
+  availableFrom String? @db.Text // "HH:mm" — availability window
+  availableTo   String? @db.Text
   isSeasonal    Boolean   @default(false)
   seasonStart   DateTime?
   seasonEnd     DateTime?
 
-  barcode  String?
+  barcode  String? @db.Text
   isActive Boolean @default(true)
   isCombo  Boolean @default(false)
 
@@ -1104,7 +1105,7 @@ model ModifierGroup {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name       String // e.g. "Crust Type", "Extras"
+  name       String @db.Text // e.g. "Crust Type", "Extras"
   minSelect  Int     @default(0)
   maxSelect  Int     @default(1)
   isRequired Boolean @default(false)
@@ -1121,10 +1122,10 @@ model Modifier {
   groupId String
   group   ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
-  name            String // e.g. "Extra Cheese", "No Onion"
+  name            String @db.Text // e.g. "Extra Cheese", "No Onion"
   priceAdjustment Decimal  @default(0) @db.Decimal(12, 2)
   taxRatePercent  Decimal? @db.Decimal(5, 2)
-  kitchenNote     String?
+  kitchenNote     String? @db.Text
   isDefault       Boolean  @default(false)
   sortOrder       Int      @default(0)
 
@@ -1154,14 +1155,14 @@ model Customer {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name        String?
+  name        String? @db.Text
   phone       String?
-  email       String?
-  address     String?
+  email       String? @db.Text
+  address     String? @db.Text
   birthday    DateTime?
   anniversary DateTime?
-  allergies   String?
-  notes       String?
+  allergies   String? @db.Text
+  notes       String? @db.Text
 
   loyaltyPoints   Int     @default(0)
   // Opted out of marketing messages; excluded from every campaign audience.
@@ -1303,7 +1304,7 @@ model Order {
   guestCount Int?
   // Name typed in by the guest on the QR self-order flow — no account, so
   // this is the only identity captured for that order.
-  guestName  String?
+  guestName  String? @db.Text
 
   customerId String?
   customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
@@ -1319,15 +1320,15 @@ model Order {
   loyaltyDiscountAmount Decimal @default(0) @db.Decimal(12, 2)
   totalAmount           Decimal @default(0) @db.Decimal(12, 2)
 
-  notes         String?
-  cancelReason  String?
+  notes         String? @db.Text
+  cancelReason  String? @db.Text
   cancelledAt   DateTime?
-  cancelledById String?
+  cancelledById String? @db.Text
   cancelSource  CancelSource?
 
   // Who accepted an incoming order and when (acceptance gate only).
   acceptedAt   DateTime?
-  acceptedById String?
+  acceptedById String? @db.Text
 
   // The manual discount as the cashier entered it, kept next to the computed
   // discountAmount so a bill can show both the percentage and the amount.
@@ -1345,9 +1346,9 @@ model Order {
   deliveryZoneId  String?
   deliveryZone    DeliveryZone?   @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
   deliveryFee     Decimal         @default(0) @db.Decimal(12, 2)
-  deliveryAddress String?
-  deliveryPincode String?
-  deliveryPhone   String?
+  deliveryAddress String? @db.Text
+  deliveryPincode String? @db.Text
+  deliveryPhone   String? @db.Text
   deliveryStatus  DeliveryStatus?
   driverId        String?
   driver          User?           @relation("OrderDriver", fields: [driverId], references: [id], onDelete: SetNull)
@@ -1357,8 +1358,8 @@ model Order {
   scheduledFor    DateTime?
 
   // Marketing (Phase 7): what discount source was applied at checkout.
-  couponCode    String?
-  promotionName String?
+  couponCode    String? @db.Text
+  promotionName String? @db.Text
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -1386,13 +1387,13 @@ model OrderItem {
 
   // Snapshotted at order time so later menu edits never rewrite history
   // (same discipline as nodedr-pos snapshotting name/taxRate/unit onto InvoiceItem).
-  nameSnapshot      String
+  nameSnapshot      String @db.Text
   unitPriceSnapshot Decimal @db.Decimal(12, 2)
   taxRateSnapshot   Decimal @db.Decimal(5, 2)
 
   quantity    Int           @default(1)
   lineTotal   Decimal       @db.Decimal(12, 2)
-  kitchenNote String?
+  kitchenNote String? @db.Text
   status      KotItemStatus @default(NEW)
 
   modifiers    OrderItemModifier[]
@@ -1410,7 +1411,7 @@ model OrderItemModifier {
   modifierId  String
   modifier    Modifier  @relation(fields: [modifierId], references: [id])
 
-  nameSnapshot     String
+  nameSnapshot     String @db.Text
   priceAdjSnapshot Decimal @db.Decimal(12, 2)
 
   @@index([orderItemId])
@@ -1447,12 +1448,12 @@ model Kot {
   stationId String?
   station   KitchenStation? @relation(fields: [stationId], references: [id], onDelete: SetNull)
 
-  ticketNumber   String
+  ticketNumber   String @db.Text
   status         KotStatus @default(NEW)
   isPriority     Boolean   @default(false)
   printedCount   Int       @default(0)
   printedAt      DateTime?
-  lastPrintError String?
+  lastPrintError String? @db.Text
 
   createdAt  DateTime  @default(now())
   acceptedAt DateTime?
@@ -1460,10 +1461,10 @@ model Kot {
   servedAt   DateTime?
 
   // Who moved the ticket and, for a rejection, when and why.
-  acceptedById String?
+  acceptedById String? @db.Text
   rejectedAt   DateTime?
-  rejectedById String?
-  rejectReason String?
+  rejectedById String? @db.Text
+  rejectReason String? @db.Text
 
   items KotItem[]
 
@@ -1518,9 +1519,9 @@ model Reservation {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  customerName    String
-  phone           String?
-  email           String?
+  customerName    String @db.Text
+  phone           String? @db.Text
+  email           String? @db.Text
   guestCount      Int
   reservedAt      DateTime
   durationMinutes Int      @default(90)
@@ -1528,7 +1529,7 @@ model Reservation {
   tableId String?
   table   Table?  @relation(fields: [tableId], references: [id], onDelete: SetNull)
 
-  specialRequests String?
+  specialRequests String? @db.Text
   deposit         Decimal?          @db.Decimal(12, 2)
   status          ReservationStatus @default(RESERVED)
   channel         OrderChannel      @default(STAFF)
@@ -1552,11 +1553,11 @@ model WaitlistEntry {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  customerName      String
-  phone             String?
+  customerName      String @db.Text
+  phone             String? @db.Text
   partySize         Int
   quotedWaitMinutes Int?
-  notes             String?
+  notes             String? @db.Text
   status            WaitlistStatus @default(WAITING)
 
   tableId String?
@@ -1576,12 +1577,12 @@ model Payment {
 
   method          PaymentMethod
   amount          Decimal       @db.Decimal(12, 2) // applied to the bill (net of change)
-  reference       String? // gateway/UPI txn ref
+  reference       String? @db.Text // gateway/UPI txn ref
   // Cash actually handed over and the change given back, when the guest paid
   // more than was applied. Null on older payments and exact payments.
   tendered        Decimal?      @db.Decimal(12, 2)
   changeGiven     Decimal?      @db.Decimal(12, 2)
-  createdById     String?
+  createdById     String? @db.Text
   // Client-generated key for one checkout attempt, so a retried or
   // double-tapped request records its payments once.
   clientRequestId String?
@@ -1598,7 +1599,7 @@ model Refund {
   order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   amount      Decimal       @db.Decimal(12, 2)
-  reason      String?
+  reason      String? @db.Text
   method      PaymentMethod // how the refund was issued back to the guest
   createdById String
   createdBy   User          @relation(fields: [createdById], references: [id])
@@ -1657,7 +1658,7 @@ model Attendance {
 
   clockInAt  DateTime  @default(now())
   clockOutAt DateTime?
-  note       String?
+  note       String? @db.Text
 
   @@index([branchId, clockInAt])
   @@index([userId, clockOutAt])
@@ -1670,11 +1671,11 @@ model DeliveryZone {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name           String
+  name           String @db.Text
   fee            Decimal  @default(0) @db.Decimal(12, 2)
   minOrderAmount Decimal  @default(0) @db.Decimal(12, 2)
   etaMinutes     Int      @default(45)
-  pincodes       String[]
+  pincodes       Json
   isActive       Boolean  @default(true)
 
   createdAt DateTime @default(now())
@@ -1718,7 +1719,7 @@ model Shift {
 
   startsAt DateTime
   endsAt   DateTime
-  note     String?
+  note     String? @db.Text
 
   @@index([branchId, startsAt])
   @@index([userId, startsAt])
@@ -1748,7 +1749,7 @@ model LeaveRequest {
   type      LeaveType   @default(ANNUAL)
   startDate DateTime    @db.Date
   endDate   DateTime    @db.Date
-  reason    String?
+  reason    String? @db.Text
   status    LeaveStatus @default(PENDING)
 
   decidedById String?
@@ -1828,9 +1829,9 @@ model Expense {
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
   spentOn      DateTime @db.Date
-  category     String
+  category     String @db.Text
   amount       Decimal  @db.Decimal(12, 2)
-  note         String?
+  note         String? @db.Text
   // Paid out of the till: counted against expected cash at day close.
   paidFromCash Boolean  @default(false)
 
@@ -1856,9 +1857,9 @@ model CashClosing {
   expectedCash Decimal  @db.Decimal(12, 2)
   countedCash  Decimal  @db.Decimal(12, 2)
   variance     Decimal  @db.Decimal(12, 2)
-  note         String?
+  note         String? @db.Text
 
-  closedById String
+  closedById String @db.Text
   createdAt  DateTime @default(now())
 
   @@unique([branchId, businessDate])
@@ -1902,10 +1903,10 @@ model Promotion {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name        String
+  name        String @db.Text
   kind        DiscountKind
   value       Decimal      @db.Decimal(12, 2)
-  daysOfWeek  Int[] // 0 = Sunday
+  daysOfWeek  Json // 0 = Sunday
   startMinute Int
   endMinute   Int
   isActive    Boolean      @default(true)
@@ -1935,10 +1936,10 @@ model Campaign {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name          String
+  name          String @db.Text
   channel       CampaignChannel
   segment       CampaignSegment @default(ALL)
-  message       String
+  message       String @db.Text
   createdAt     DateTime        @default(now())
   lastSentAt    DateTime?
   lastSentCount Int?
@@ -1956,12 +1957,12 @@ model Equipment {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  name                String
-  location            String?
+  name                String @db.Text
+  location            String? @db.Text
   serviceIntervalDays Int?
   lastServicedAt      DateTime? @db.Date
   nextDueAt           DateTime? @db.Date
-  notes               String?
+  notes               String? @db.Text
   isActive            Boolean   @default(true)
   createdAt           DateTime  @default(now())
 
@@ -1978,7 +1979,7 @@ model ServiceLog {
 
   servicedAt DateTime @db.Date
   cost       Decimal? @db.Decimal(12, 2)
-  note       String?
+  note       String? @db.Text
   createdAt  DateTime @default(now())
 
   @@index([equipmentId, servicedAt])
@@ -1998,9 +1999,9 @@ model Document {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  title     String
+  title     String @db.Text
   category  DocumentCategory @default(SOP)
-  body      String
+  body      String @db.Text
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
 
@@ -2027,10 +2028,10 @@ model WebhookEndpoint {
   restaurantId String
   restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
 
-  url         String
-  secret      String // sealed (auth/totp.ts sealSecret); shown in full once
-  events      String[] @default([])
-  description String?
+  url         String @db.Text
+  secret      String @db.Text // sealed (auth/totp.ts sealSecret); shown in full once
+  events      Json @default("[]")
+  description String? @db.Text
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
 
@@ -2045,12 +2046,12 @@ model WebhookDelivery {
   endpointId String
   endpoint   WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
 
-  event          String
+  event          String @db.Text
   payload        Json
   status         WebhookStatus @default(PENDING)
   attempts       Int           @default(0)
   lastStatusCode Int?
-  lastError      String?
+  lastError      String? @db.Text
   nextAttemptAt  DateTime      @default(now())
   createdAt      DateTime      @default(now())
   deliveredAt    DateTime?
@@ -2101,7 +2102,7 @@ model BankTransaction {
   reference   String       @default("") // "" not null, so the unique key dedupes re-imports
   amount      Decimal      @db.Decimal(12, 2)
   status      BankTxStatus @default(UNMATCHED)
-  expenseId   String?
+  expenseId   String? @db.Text
   createdAt   DateTime     @default(now())
 
   @@unique([branchId, postedOn, description, amount, reference])
@@ -2115,16 +2116,16 @@ model BankTransaction {
 model StockTransfer {
   id             String   @id @default(cuid())
   restaurantId   String
-  fromBranchId   String
-  toBranchId     String
-  fromBranchName String
-  toBranchName   String
-  ingredientName String
-  unit           String
+  fromBranchId   String @db.Text
+  toBranchId     String @db.Text
+  fromBranchName String @db.Text
+  toBranchName   String @db.Text
+  ingredientName String @db.Text
+  unit           String @db.Text
   quantity       Decimal  @db.Decimal(12, 3)
   unitCost       Decimal  @db.Decimal(12, 4)
-  note           String?
-  createdById    String
+  note           String? @db.Text
+  createdById    String @db.Text
   createdAt      DateTime @default(now())
 
   @@index([restaurantId, createdAt])
@@ -2138,8 +2139,8 @@ model DocumentFile {
   documentId String
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
-  fileName  String
-  mimeType  String
+  fileName  String @db.Text
+  mimeType  String @db.Text
   size      Int
   data      Bytes
   createdAt DateTime @default(now())
@@ -2162,13 +2163,13 @@ model ReportSchedule {
   branchId String
   branch   Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
 
-  reportKey  String
+  reportKey  String @db.Text
   frequency  ReportFrequency
   format     String          @default("xlsx") // csv | xlsx | pdf
-  recipients String[]
+  recipients Json
   isActive   Boolean         @default(true)
   lastSentAt DateTime?
-  lastError  String?
+  lastError  String? @db.Text
   createdAt  DateTime        @default(now())
 
   @@index([branchId])
@@ -2210,11 +2211,11 @@ model VerifactuSettings {
   seriesPrefix          String               @default("T1")
   nextNumber            Int                  @default(1)
   nextRefundNumber      Int                  @default(1)
-  installationNumber    String
+  installationNumber    String @db.Text
   // The taxpayer's .p12/.pfx and its password, AES-256-GCM encrypted.
   certEncrypted         Bytes?
   certPasswordEncrypted Bytes?
-  certSubject           String?
+  certSubject           String? @db.Text
   certExpiresAt         DateTime?
 
   updatedAt DateTime @default(now()) @updatedAt
@@ -2234,29 +2235,29 @@ model VerifactuRecord {
   seq          Int
 
   type          VerifactuRecordType
-  invoiceType   String
+  invoiceType   String @db.Text
   invoiceNumber String
-  issueDate     String // dd-MM-yyyy, Europe/Madrid
+  issueDate     String @db.Text // dd-MM-yyyy, Europe/Madrid
   taxTotalCents Int
   totalCents    Int
-  generatedAt   String // FechaHoraHusoGenRegistro
-  previousHash  String?
-  hash          String
-  xml           String
-  qrUrl         String?
+  generatedAt   String @db.Text // FechaHoraHusoGenRegistro
+  previousHash  String? @db.Text
+  hash          String @db.Text
+  xml           String @db.Text
+  qrUrl         String? @db.Text
   environment   VerifactuEnvironment
 
   // Not enforced as foreign keys: the fiscal log must outlive the order.
   orderId  String?
-  refundId String?
+  refundId String? @db.Text
 
   status        VerifactuStatus @default(PENDING)
   attempts      Int             @default(0)
   nextAttemptAt DateTime        @default(now())
-  csv           String?
-  errorCode     String?
-  errorText     String?
-  responseXml   String?
+  csv           String? @db.Text
+  errorCode     String? @db.Text
+  errorText     String? @db.Text
+  responseXml   String? @db.Text
   submittedAt   DateTime?
   createdAt     DateTime        @default(now())
 
@@ -2267,35 +2268,3 @@ model VerifactuRecord {
   @@map("verifactu_records")
 }
 
-// Two-way server sync (see src/sync). Raw-SQL managed by triggers; modelled
-// here only so `prisma migrate dev` doesn't see drift.
-model SyncState {
-  id          Int       @id @default(1)
-  enabled     Boolean   @default(false)
-  role        String    @default("client")
-  deviceId    String    @default(dbgenerated("md5(((random())::text || (clock_timestamp())::text))"))
-  serverUrl   String?
-  apiKey      String?
-  seeded      Boolean   @default(false)
-  lastPullSeq BigInt    @default(0)
-  lastPushSeq BigInt    @default(0)
-  lastSyncAt  DateTime?
-  lastError   String?
-  conflicts   Json      @default("[]")
-
-  @@map("sync_state")
-}
-
-model SyncChange {
-  seq    BigInt   @id @default(autoincrement())
-  tbl    String
-  pk     Json
-  pkKey  String
-  op     String   @db.Char(1)
-  row    Json?
-  ts     DateTime @db.Timestamptz(3)
-  origin String
-
-  @@index([tbl, pkKey], map: "sync_changes_row_idx")
-  @@map("sync_changes")
-}

@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { jsonStrings } from '../../common/json-array';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import type { ReportFrequency, ReportSchedule } from '@prisma/client';
 import { BranchTimeService } from '../../common/services/branch-time.service';
@@ -127,7 +128,7 @@ export class ReportSchedulesService {
     const t = EXPORT_TYPES[format];
     const subject = `${result.title} · ${from === to ? from : `${from} to ${to}`}`;
     const out = await this.email.sendEach(
-      s.recipients.map((to_) => ({
+      jsonStrings(s.recipients).map((to_) => ({
         to: to_,
         subject,
         text: `Your scheduled ${result.title} report for ${from} to ${to} is attached.\n\nSent by Atlantech Atlantech Global POS.`,

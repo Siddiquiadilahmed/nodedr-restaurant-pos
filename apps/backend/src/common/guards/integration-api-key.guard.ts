@@ -5,6 +5,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { jsonStrings } from '../json-array';
 import { Reflector } from '@nestjs/core';
 import { createHash } from 'node:crypto';
 import type { Request } from 'express';
@@ -50,7 +51,8 @@ export class IntegrationApiKeyGuard implements CanActivate {
       [context.getHandler(), context.getClass()],
     );
     if (required?.length) {
-      const missing = required.filter((scope) => !key.scopes.includes(scope));
+      const granted = jsonStrings(key.scopes);
+      const missing = required.filter((scope) => !granted.includes(scope));
       if (missing.length > 0) {
         throw new ForbiddenException(
           `This API key is missing required scope(s): ${missing.join(', ')}`,
@@ -62,7 +64,7 @@ export class IntegrationApiKeyGuard implements CanActivate {
       id: key.id,
       restaurantId: key.restaurantId,
       branchId: key.branchId,
-      scopes: key.scopes,
+      scopes: jsonStrings(key.scopes),
     };
 
     // Best-effort — must never block an already-authenticated request.

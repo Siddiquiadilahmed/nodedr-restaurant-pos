@@ -313,7 +313,11 @@ export class VerifactuService {
     nif: string,
     env: string,
   ) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`verifactu|${restaurantId}|${nif}|${env}`}))`;
+    // MySQL has no transaction-scoped advisory locks; a row lock on the
+    // restaurant serialises chain appends for the same tenant until commit.
+    void nif;
+    void env;
+    await tx.$queryRaw`SELECT id FROM restaurants WHERE id = ${restaurantId} FOR UPDATE`;
   }
 
   private async append(

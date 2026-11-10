@@ -3,6 +3,8 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { jsonHas, jsonStrings } from '../common/json-array';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { AuditService } from '../audit/audit.service';
@@ -24,7 +26,7 @@ interface TwoFactorUser {
   id: string;
   twoFactorEnabled: boolean;
   twoFactorSecret: string | null;
-  twoFactorRecoveryHashes: string[];
+  twoFactorRecoveryHashes: Prisma.JsonValue;
   twoFactorLastStep: number | null;
 }
 
@@ -119,14 +121,13 @@ export class TwoFactorService {
 
   private async consumeRecoveryCode(user: TwoFactorUser, input: string) {
     const normalised = input.toUpperCase().replace(/[\s-]/g, '');
-    for (const hash of user.twoFactorRecoveryHashes) {
+    const hashes = jsonStrings(user.twoFactorRecoveryHashes);
+    for (const hash of hashes) {
       if (await bcrypt.compare(normalised, hash)) {
         const { count } = await this.prisma.user.updateMany({
-          where: { id: user.id, twoFactorRecoveryHashes: { has: hash } },
+          where: { id: user.id, twoFactorRecoveryHashes: jsonHas(hash) },
           data: {
-            twoFactorRecoveryHashes: user.twoFactorRecoveryHashes.filter(
-              (h) => h !== hash,
-            ),
+            twoFactorRecoveryHashes: hashes.filter((h) => h !== hash),
           },
         });
         return count === 1;
@@ -142,7 +143,7 @@ export class TwoFactorService {
     });
     return {
       enabled: u.twoFactorEnabled,
-      recoveryCodesLeft: u.twoFactorRecoveryHashes.length,
+      recoveryCodesLeft: jsonStrings(u.twoFactorRecoveryHashes).length,
     };
   }
 

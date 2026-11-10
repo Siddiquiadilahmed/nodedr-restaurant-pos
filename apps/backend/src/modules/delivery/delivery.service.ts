@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { jsonHas } from '../../common/json-array';
 import type {
   DeliveryStatusDto,
   DeliveryZoneDto,
@@ -79,7 +80,7 @@ export class DeliveryService {
       where: {
         branchId,
         isActive: true,
-        pincodes: { hasSome: pincodes },
+        OR: pincodes.map((p) => ({ pincodes: jsonHas(p) })),
         ...(exceptId ? { id: { not: exceptId } } : {}),
       },
       select: { name: true },
@@ -93,7 +94,7 @@ export class DeliveryService {
   /** Public-safe quote: fee/ETA for a pincode, no zone internals. */
   async quote(branchId: string, pincode: string) {
     const zone = await this.prisma.deliveryZone.findFirst({
-      where: { branchId, isActive: true, pincodes: { has: pincode } },
+      where: { branchId, isActive: true, pincodes: jsonHas(pincode) },
     });
     if (!zone) return { deliverable: false as const };
     return {
