@@ -23,6 +23,8 @@ export const REPORT_CATALOG = [
   { key: 'sales-by-category', title: 'Sales by category', group: 'Sales' },
   { key: 'popular-items', title: 'Popular items', group: 'Sales' },
   { key: 'slow-movers', title: 'Slow movers', group: 'Sales' },
+  { key: 'high-movers', title: 'High movers', group: 'Sales' },
+  { key: 'most-rejected', title: 'Most rejected', group: 'Sales' },
   { key: 'payment-methods', title: 'Payment methods', group: 'Sales' },
   { key: 'discounts', title: 'Discounts & coupons', group: 'Sales' },
   { key: 'tax', title: 'Tax (GST) summary', group: 'Tax' },
@@ -51,6 +53,8 @@ export const SALES_REPORT_KEYS: ReadonlySet<string> = new Set([
   'sales-by-category',
   'popular-items',
   'slow-movers',
+  'high-movers',
+  'most-rejected',
   'payment-methods',
   'discounts',
   'tax',
@@ -216,6 +220,127 @@ export class ReportsService {
         return out(
           ['Item', 'Quantity', 'Revenue'],
           rows.map((r) => [r.name, r.qty, r.revenue]),
+        );
+      }
+
+      case 'high-movers': {
+        const items = await this.prisma.orderItem.groupBy({
+          by: ['menuItemId', 'nameSnapshot'],
+          where: {
+            order: { branchId, status: 'PAID', billedAt: range },
+            status: { not: 'CANCELLED' },
+          },
+          _sum: { quantity: true, lineTotal: true },
+        });
+        const rows = items
+          .map((i) => ({
+            name: i.nameSnapshot,
+            qty: i._sum.quantity ?? 0,
+            revenue: round2(Number(i._sum.lineTotal ?? 0)),
+          }))
+          .sort(
+            (a, b) =>
+              b.qty - a.qty ||
+              b.revenue - a.revenue ||
+              a.name.localeCompare(b.name),
+          )
+          .slice(0, 25);
+
+        return out(
+          ['Item', 'Quantity', 'Revenue'],
+          rows.map((r) => [r.name, r.qty, r.revenue]),
+        );
+      }
+
+     case 'most-rejected': {
+        const rejectedKots = await this.prisma.kot.findMany({
+          where: {
+            status: 'REJECTED',
+            rejectedAt: range,
+            order: { branchId },
+          },
+          select: {
+            id: true,
+            rejectReason: true,
+            items: {
+              select: {
+                orderItem: {
+                  select: {
+                    menuItemId: true,
+                    nameSnapshot: true,
+                    quantity: true,
+                  },
+                },
+              },
+            },
+          },
+        });
+
+        const byItem = new Map<
+          string,
+          {
+            name: string;
+            rejectedQty: number;
+            kotIds: Set<string>;
+            reasons: Map<string, number>;
+          }
+        >();
+
+        for (const kot of rejectedKots) {
+          const reasonText = kot.rejectReason?.trim() || 'Unspecified';
+          for (const ki of kot.items) {
+            const itemId = ki.orderItem.menuItemId;
+            const itemName = ki.orderItem.nameSnapshot;
+            const qty = ki.orderItem.quantity;
+            const entry = byItem.get(itemId) ?? {
+              name: itemName,
+              rejectedQty: 0,
+              kotIds: new Set<string>(),
+              reasons: new Map<string, number>(),
+            };
+            entry.rejectedQty += qty;
+            entry.kotIds.add(kot.id);
+            entry.reasons.set(
+              reasonText,
+              (entry.reasons.get(reasonText) ?? 0) + qty,
+            );
+            byItem.set(itemId, entry);
+          }
+        }
+
+        const rows = [...byItem.values()]
+          .map((entry) => {
+            let topReason = 'Unspecified';
+            let maxCount = 0;
+            for (const [reason, count] of entry.reasons.entries()) {
+              if (count > maxCount) {
+                maxCount = count;
+                topReason = reason;
+              }
+            }
+            return {
+              name: entry.name,
+              rejectedQty: entry.rejectedQty,
+              rejectedTickets: entry.kotIds.size,
+              topReason,
+            };
+          })
+          .sort(
+            (a, b) =>
+              b.rejectedQty - a.rejectedQty ||
+              b.rejectedTickets - a.rejectedTickets ||
+              a.name.localeCompare(b.name),
+          )
+          .slice(0, 25);
+
+        return out(
+          ['Item', 'Rejected Qty', 'Rejected Tickets', 'Top Reason'],
+          rows.map((r) => [
+            r.name,
+            r.rejectedQty,
+            r.rejectedTickets,
+            r.topReason,
+          ]),
         );
       }
 
