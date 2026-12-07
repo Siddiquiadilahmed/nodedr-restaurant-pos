@@ -27,6 +27,7 @@ export interface BasketLine {
   name: string;
   modifierIds: string[];
   modifierLabel: string;
+  kitchenNote?: string;
   unitPrice: number;
   quantity: number;
 }
@@ -80,9 +81,13 @@ export function basketTotal(basket: BasketLine[]): number {
 }
 
 export function toOrderItems(basket: BasketLine[]) {
-  return basket.map((l) => ({
-    menuItemId: l.menuItemId,
-    quantity: l.quantity,
-    modifierIds: l.modifierIds,
-  }));
+  return basket.map((l) => {
+    const cleanNote = l.kitchenNote?.trim();
+    return {
+      menuItemId: l.menuItemId,
+      quantity: l.quantity,
+      modifierIds: l.modifierIds,
+      ...(cleanNote ? { kitchenNote: cleanNote } : {}),
+    };
+  });
 }

@@ -151,6 +151,7 @@ export const kioskOrderSchema = z.object({
         menuItemId: z.string().min(1).max(64),
         quantity: z.number().int().positive().max(20),
         modifierIds: z.array(z.string().max(64)).max(30).default([]),
+        kitchenNote: z.string().trim().max(120).optional(),
       }),
     )
     .min(1)

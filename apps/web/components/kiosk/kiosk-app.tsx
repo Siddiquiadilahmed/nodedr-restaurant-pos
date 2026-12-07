@@ -24,6 +24,7 @@ const MENU_RETRY_MS = 10_000;
 export function KioskApp({ token }: { token: string }) {
   const { t, locale, setLocale } = useI18n();
   const [state, dispatch] = useReducer(kioskReducer, initialKioskState);
+  const [itemNotes, setItemNotes] = useState<Record<string, string>>({});
   const online = useOnline();
   const keepAwake = useScreenAwake();
   useKioskServiceWorker();
@@ -39,7 +40,17 @@ export function KioskApp({ token }: { token: string }) {
     setCustomerPhone("");
     setCustomerEmail("");
     setCustomerError(null);
+    setItemNotes({});
   }, []);
+
+  const handleNoteChange = useCallback((key: string, note: string) => {
+    setItemNotes((prev) => ({ ...prev, [key]: note }));
+  }, []);
+
+  const basketWithNotes = state.basket.map((line) => ({
+    ...line,
+    kitchenNote: itemNotes[line.key] ?? line.kitchenNote,
+  }));
 
   const menuQuery = useQuery({
     queryKey: ["kiosk-menu", token],
@@ -103,14 +114,14 @@ export function KioskApp({ token }: { token: string }) {
         customerName: cleanName,
         customerPhone: cleanPhone,
         ...(cleanEmail ? { customerEmail: cleanEmail } : {}),
-        items: toOrderItems(state.basket),
+        items: toOrderItems(basketWithNotes),
       });
       clearCustomer();
       dispatch({ type: "SUBMIT_OK", confirmation: result });
     } catch (err) {
       const e = err instanceof KioskApiError ? err : new KioskApiError("network", "No connection");
       if (e.kind === "unavailable") {
-        const names = state.basket
+        const names = basketWithNotes
           .filter((l) => e.unavailableItemIds.includes(l.menuItemId))
           .map((l) => l.name);
         dispatch({ type: "ITEMS_UNAVAILABLE", ids: e.unavailableItemIds, names: [...new Set(names)] });
@@ -230,12 +241,13 @@ export function KioskApp({ token }: { token: string }) {
     screen = (
       <MenuScreen
         menu={menu}
-        basket={state.basket}
+        basket={basketWithNotes}
         unavailableNames={state.unavailableNames}
         fmt={fmt}
         header={header}
         onAdd={(line) => dispatch({ type: "ADD", line })}
         onChange={(key, delta) => dispatch({ type: "CHANGE_QTY", key, delta })}
+        onNoteChange={handleNoteChange}
         onReview={() => dispatch({ type: "GOTO", step: "review" })}
       />
     );
@@ -243,7 +255,7 @@ export function KioskApp({ token }: { token: string }) {
     screen = (
       <ReviewScreen
         menu={menu}
-        basket={state.basket}
+        basket={basketWithNotes}
         submit={state.submit}
         locked={isBasketLocked(state)}
         online={online}
@@ -268,6 +280,7 @@ export function KioskApp({ token }: { token: string }) {
           if (customerError) setCustomerError(null);
         }}
         onChange={(key, delta) => dispatch({ type: "CHANGE_QTY", key, delta })}
+        onNoteChange={handleNoteChange}
         onBack={() => dispatch({ type: "GOTO", step: "menu" })}
         onConfirm={() => void submit()}
         onStartOver={reset}

@@ -13,13 +13,6 @@ import { PublicMenuService } from './public-menu.service';
 const SERVICE_LABEL = { DINE_IN: 'Dine-in', TAKEAWAY: 'Takeaway' } as const;
 const MAX_ORDER_ATTEMPTS = 3;
 
-/**
-- Self-service kiosk, reached only through the branch's opaque kioskToken.
-- Deliberately narrow: it can read the customer-visible menu and create one
-- KIOSK order at a time — never read back an order, list orders or touch any
-- staff data. Prices, modifiers and tax are all recomputed by OrdersService
-- (the same code the POS uses); nothing the client sends is trusted for money.
- */
 @Injectable()
 export class PublicKioskService {
   constructor(
@@ -29,7 +22,6 @@ export class PublicKioskService {
   ) {}
 
   private async resolveBranch(kioskToken: string) {
-    // A short/garbage token can never match; avoids a pointless query.
     if (!/^[a-f0-9]{32}$/.test(kioskToken)) {
       throw new NotFoundException('This kiosk is not available');
     }
@@ -58,7 +50,6 @@ export class PublicKioskService {
         dineIn: branch.kioskDineInEnabled,
         takeaway: branch.kioskTakeawayEnabled,
       },
-      // Empty categories are not worth a button on a touchscreen.
       categories: categories.filter((c) => c.items.length > 0),
     };
   }
@@ -72,7 +63,6 @@ export class PublicKioskService {
       throw new BadRequestException('That service option is not available');
     }
 
-    // Retry of a submit we already completed: hand back the same order.
     const existing = await this.findByRequestId(branch.id, dto.requestId);
     if (existing) return this.present(existing, branch.restaurant.currency);
 
@@ -101,15 +91,18 @@ export class PublicKioskService {
             type: 'KIOSK',
             guestName: customerName,
             notes: noteParts.join(' · '),
-            items: dto.items.map((i) => ({
-              menuItemId: i.menuItemId,
-              quantity: i.quantity,
-              modifierIds: i.modifierIds,
-            })),
+            items: dto.items.map((i) => {
+              const rawNote = (i as { kitchenNote?: unknown }).kitchenNote;
+              const cleanKitchenNote =
+                typeof rawNote === 'string' ? rawNote.trim() : undefined;
+              return {
+                menuItemId: i.menuItemId,
+                quantity: i.quantity,
+                modifierIds: i.modifierIds,
+                ...(cleanKitchenNote ? { kitchenNote: cleanKitchenNote } : {}),
+              };
+            }),
           },
-          // ONLINE channel => category visibility + guest modifier limits
-          // are enforced. No requireAcceptance: a kiosk order goes straight
-          // to the KDS, payment is taken separately at the counter.
           { channel: 'ONLINE', clientRequestId: dto.requestId },
         );
         return this.present(order, branch.restaurant.currency);
@@ -118,10 +111,8 @@ export class PublicKioskService {
           err instanceof Prisma.PrismaClientKnownRequestError &&
           err.code === 'P2002'
         ) {
-          // Either a concurrent duplicate submit (same requestId) ...
           const dup = await this.findByRequestId(branch.id, dto.requestId);
           if (dup) return this.present(dup, branch.restaurant.currency);
-          // ... or two orders racing for the same daily order number.
           if (attempt < MAX_ORDER_ATTEMPTS) continue;
         }
         throw err;
@@ -136,7 +127,6 @@ export class PublicKioskService {
     });
   }
 
-  /** Items switched off (or removed) since the kiosk loaded its menu. */
   private async assertAvailable(
     branchId: string,
     items: KioskOrderDto['items'],
@@ -165,9 +155,6 @@ export class PublicKioskService {
     }
   }
 
-  // Order.createdById is a required FK and a kiosk has no staff login:
-  // attribute to the first staff member linked to the branch, exactly as the
-  // table-QR flow does when no waiter is assigned.
   private async resolveActor(branchId: string) {
     const link = await this.prisma.userBranch.findFirst({
       where: { branchId },
@@ -181,7 +168,6 @@ export class PublicKioskService {
     return link.userId;
   }
 
-  // Only what the confirmation/ticket needs: no ids, no staff, no payments.
   private present(
     order: {
       orderNumber: string;
@@ -210,7 +196,6 @@ export class PublicKioskService {
       subtotal: order.subtotal.toString(),
       taxAmount: order.taxAmount.toString(),
       totalAmount: order.totalAmount.toString(),
-      // Kiosk orders are never paid by the kiosk itself.
       paid: false,
     };
   }

@@ -23,6 +23,7 @@ export function ReviewScreen({
   onCustomerPhoneChange,
   onCustomerEmailChange,
   onChange,
+  onNoteChange,
   onBack,
   onConfirm,
   onStartOver,
@@ -43,6 +44,7 @@ export function ReviewScreen({
   onCustomerPhoneChange: (val: string) => void;
   onCustomerEmailChange: (val: string) => void;
   onChange: (key: string, delta: number) => void;
+  onNoteChange: (key: string, note: string) => void;
   onBack: () => void;
   onConfirm: () => void;
   onStartOver: () => void;
@@ -66,7 +68,13 @@ export function ReviewScreen({
             <span className="rounded-full bg-secondary px-4 py-1 text-[1.1rem] font-semibold">{serviceLabel}</span>
           </h1>
           <div className="min-h-0 flex-1 overflow-y-auto px-5">
-            <BasketLines lines={basket} fmt={fmt} locked={locked} onChange={onChange} />
+            <BasketLines
+              lines={basket}
+              fmt={fmt}
+              locked={locked}
+              onChange={onChange}
+              onNoteChange={onNoteChange}
+            />
           </div>
         </section>
 

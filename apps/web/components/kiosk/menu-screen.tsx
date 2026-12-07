@@ -17,6 +17,7 @@ export function MenuScreen({
   fmt,
   onAdd,
   onChange,
+  onNoteChange,
   onReview,
   header,
 }: {
@@ -26,6 +27,7 @@ export function MenuScreen({
   fmt: (n: number) => string;
   onAdd: (line: Omit<BasketLine, "key" | "quantity">) => void;
   onChange: (key: string, delta: number) => void;
+  onNoteChange: (key: string, note: string) => void;
   onReview: () => void;
   header: React.ReactNode;
 }) {
@@ -190,7 +192,13 @@ export function MenuScreen({
             {basket.length === 0 ? (
               <p className="py-12 text-center text-[1.15rem] text-muted-foreground">{t("kiosk.basket.empty")}</p>
             ) : (
-              <BasketLines lines={basket} fmt={fmt} locked={false} onChange={onChange} />
+              <BasketLines
+                lines={basket}
+                fmt={fmt}
+                locked={false}
+                onChange={onChange}
+                onNoteChange={onNoteChange}
+              />
             )}
           </div>
           <div className="space-y-3 border-t border-border p-4">

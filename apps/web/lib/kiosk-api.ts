@@ -118,7 +118,13 @@ export const kioskApi = {
       customerName: string;
       customerPhone: string;
       customerEmail?: string;
-      items: { menuItemId: string; quantity: number; modifierIds: string[] }[];
+      notes?: string;
+      items: {
+        menuItemId: string;
+        quantity: number;
+        modifierIds: string[];
+        kitchenNote?: string;
+      }[];
     },
   ) => call<KioskOrderResult>(`${token}/order`, { method: "POST", body: JSON.stringify(body) }),
 };
