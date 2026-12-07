@@ -1,6 +1,7 @@
 "use client";
 
-import { Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Check, Minus, Pencil, Plus, ShoppingCart, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -33,6 +34,7 @@ export function CartPanel({
   onIncrement,
   onDecrement,
   onRemove,
+  onUpdateNote,
   onSubmit,
   isSubmitting,
   existingOrderNumber,
@@ -55,6 +57,7 @@ export function CartPanel({
   onIncrement: (key: string) => void;
   onDecrement: (key: string) => void;
   onRemove: (key: string) => void;
+  onUpdateNote?: (key: string, note: string | undefined) => void;
   onSubmit: () => void;
   isSubmitting: boolean;
   existingOrderNumber?: string;
@@ -70,6 +73,20 @@ export function CartPanel({
   scheduledFor: string;
   onScheduledForChange: (v: string) => void;
 }) {
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [draftNote, setDraftNote] = useState("");
+
+  const startEditNote = (line: CartLine) => {
+    setEditingKey(line.key);
+    setDraftNote(line.kitchenNote ?? "");
+  };
+
+  const saveEditNote = (key: string) => {
+    const clean = draftNote.trim() || undefined;
+    onUpdateNote?.(key, clean);
+    setEditingKey(null);
+  };
+
   const subtotal = subtotalOf(lines.map((l) => l.unitPrice * l.quantity));
   const deliveryReady =
     orderType !== "DELIVERY" ||
@@ -210,6 +227,70 @@ export function CartPanel({
                   <p className="text-sm font-medium text-foreground">{line.name}</p>
                   {line.modifierLabel && (
                     <p className="text-xs text-muted-foreground">{line.modifierLabel}</p>
+                  )}
+                  {editingKey === line.key ? (
+                    <div className="mt-1.5 flex items-center gap-1">
+                      <Input
+                        value={draftNote}
+                        onChange={(e) => setDraftNote(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") saveEditNote(line.key);
+                          if (e.key === "Escape") setEditingKey(null);
+                        }}
+                        placeholder="Note..."
+                        maxLength={200}
+                        className="h-7 text-xs"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 shrink-0"
+                        onClick={() => saveEditNote(line.key)}
+                        title="Save note"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 shrink-0 text-muted-foreground"
+                        onClick={() => setEditingKey(null)}
+                        title="Cancel"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                      {line.kitchenNote && (
+                        <span className="text-xs text-muted-foreground">
+                          Note: {line.kitchenNote}
+                        </span>
+                      )}
+                      {onUpdateNote && (
+                        <button
+                          type="button"
+                          onClick={() => startEditNote(line)}
+                          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          {line.kitchenNote ? "Edit" : "Note"}
+                        </button>
+                      )}
+                      {line.kitchenNote && onUpdateNote && (
+                        <button
+                          type="button"
+                          onClick={() => onUpdateNote(line.key, undefined)}
+                          className="inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-destructive"
+                          title="Clear note"
+                        >
+                          <X className="h-3 w-3" />
+                          Clear
+                        </button>
+                      )}
+                    </div>
                   )}
                   <p className="mt-1 text-sm font-medium tabular-nums text-foreground">
                     {formatCurrency(line.unitPrice * line.quantity)}

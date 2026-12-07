@@ -51,8 +51,6 @@ export class KdsController {
     return this.kdsService.listActiveTickets(branchId, stationId);
   }
 
-  // Orders waiting to be accepted - shown on the kitchen screen so they can be
-  // answered there.
   @Auth('orders.accept')
   @Get('incoming')
   async listIncoming(
@@ -88,8 +86,6 @@ export class KdsController {
     return this.kdsService.declineIncoming(branchId, id, user.id, reason);
   }
 
-  // Kitchen progress for the order-taking screens (POS / tables): ticket
-  // status only, no guest contact details.
   @Auth('orders.create')
   @Get('progress')
   async progress(
@@ -125,9 +121,6 @@ export class KdsController {
     return this.kdsService.updateStatus(branchId, id, status, user.id);
   }
 
-  // The kitchen declining a ticket. Needs a reason; a ticket already being
-  // cooked can only be rejected by someone who may also cancel orders, and
-  // only with an explicit confirmation.
   @Auth('kds.manage')
   @Post('tickets/:id/reject')
   @UsePipes(new ZodValidationPipe(rejectKotSchema))
@@ -138,13 +131,15 @@ export class KdsController {
     @Body() body: unknown,
   ) {
     await this.branchAccess.assertAccess(user.restaurantId, branchId);
-    const { reason, confirmStarted } = body as {
+    const { reason, confirmStarted, itemIds } = body as {
       reason: string;
       confirmStarted?: boolean;
+      itemIds?: string[];
     };
     return this.kdsService.rejectTicket(branchId, id, user.id, {
       reason,
       confirmStarted,
+      itemIds,
       mayRejectStarted: user.permissions.includes('orders.cancel'),
     });
   }
@@ -163,7 +158,6 @@ export class KdsController {
     return this.kdsService.setPriority(branchId, id, isPriority);
   }
 
-  // First print of a ticket (409 ALREADY_PRINTED if it already went out).
   @Auth('kds.manage')
   @Post('tickets/:id/print')
   async print(
@@ -175,7 +169,6 @@ export class KdsController {
     return this.kdsService.print(branchId, id, false);
   }
 
-  // Deliberate extra copy, stamped REPRINT on paper.
   @Auth('kds.manage')
   @Post('tickets/:id/reprint')
   async reprint(

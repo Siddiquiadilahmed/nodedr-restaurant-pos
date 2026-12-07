@@ -70,12 +70,26 @@ export function useUpdateKotStatus(branchId: string | null) {
 
 export const NEXT_STATUS = KOT_NEXT_STATUS;
 
-/** The kitchen declining a ticket; `confirmStarted` once cooking has begun. */
+/** The kitchen declining a ticket or selected items; `confirmStarted` once cooking has begun. */
 export function useRejectKot(branchId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, reason, confirmStarted }: { id: string; reason: string; confirmStarted?: boolean }) =>
-      api.post(`/kds/tickets/${id}/reject?branchId=${branchId}`, { reason, confirmStarted }),
+    mutationFn: ({
+      id,
+      reason,
+      confirmStarted,
+      itemIds,
+    }: {
+      id: string;
+      reason: string;
+      confirmStarted?: boolean;
+      itemIds?: string[];
+    }) =>
+      api.post(`/kds/tickets/${id}/reject?branchId=${branchId}`, {
+        reason,
+        confirmStarted,
+        itemIds,
+      }),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["kds"] });
       queryClient.invalidateQueries({ queryKey: ["orders"] });

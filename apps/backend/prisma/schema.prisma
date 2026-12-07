@@ -2267,4 +2267,3 @@ model VerifactuRecord {
   @@index([branchId, status, nextAttemptAt])
   @@map("verifactu_records")
 }
-

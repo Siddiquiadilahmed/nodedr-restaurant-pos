@@ -123,10 +123,6 @@ export class OrdersService {
     return order;
   }
 
-  // Customer-facing channels (website / QR / integration) must never accept
-  // an item from a category the owner switched off under "Show on website" —
-  // hiding it from the menu listing alone would still let someone order it
-  // with a known item id.
   private async assertOrderableOnWebsite(
     branchId: string,
     menuItemIds: string[],
@@ -151,10 +147,6 @@ export class OrdersService {
       where: { id: branchId },
       select: { taxMode: true },
     });
-    // Falls back to INCLUSIVE (the schema default, and the only mode that
-    // existed before multi-region tax) if the branch somehow can't be
-    // found here — createOrder/addItems already 404 earlier when the
-    // branch itself is invalid, so this is just belt-and-suspenders.
     return branch?.taxMode ?? 'INCLUSIVE';
   }
 
@@ -169,8 +161,6 @@ export class OrdersService {
     } = {},
   ) {
     const channel = options.channel ?? 'STAFF';
-    // Online orders wait for a staff member to accept them unless this
-    // branch is set to auto-confirm (Settings > Online orders).
     let acceptance: 'NOT_REQUIRED' | 'PENDING' | 'ACCEPTED' = 'NOT_REQUIRED';
     if (options.requireAcceptance) {
       const branch = await this.prisma.branch.findUnique({
@@ -207,12 +197,6 @@ export class OrdersService {
       channel === 'ONLINE',
     );
 
-    // A client-supplied tableId/customerId that belongs to a different
-    // branch/restaurant must never be trusted directly: without this check,
-    // the order below would create a real FK link to another tenant's
-    // table (and flip its status to OCCUPIED) or customer, and this
-    // branch's own staff could then read that other tenant's table/customer
-    // details back out via getOrder()/getReceiptData()'s `include`.
     if (dto.tableId) {
       const table = await this.prisma.table.findFirst({
         where: { id: dto.tableId, floor: { branchId } },
@@ -243,9 +227,6 @@ export class OrdersService {
     );
     const totals = computeOrderTotals(lineInputs.map((l) => l.priced));
 
-    // Delivery: the pincode must fall in one of this branch's active zones
-    // and the item total must clear the zone's minimum. The zone's fee/ETA
-    // are snapshotted onto the order.
     let delivery: Pick<
       Prisma.OrderUncheckedCreateInput,
       | 'deliveryZoneId'
@@ -257,9 +238,6 @@ export class OrdersService {
       | 'deliveryEtaAt'
     > | null = null;
     if (dto.type === 'DELIVERY') {
-      // Zone rules only apply once a branch has defined zones. Until then
-      // delivery orders behave as before (no fee, address may travel in the
-      // notes), so existing website integrations keep working.
       const hasZones =
         (await this.prisma.deliveryZone.count({
           where: { branchId, isActive: true },
@@ -372,10 +350,6 @@ export class OrdersService {
         });
       }
 
-      // A pending online order must not reach the kitchen until accepted
-      // (acceptOrder() generates the tickets then).
-      // A scheduled order also waits: releaseDueScheduledOrders() sends it to
-      // the kitchen shortly before its time.
       if (acceptance !== 'PENDING' && !this.isDeferred(scheduledFor)) {
         await this.generateKots(tx, created.id, branchId, created.items);
       }
@@ -383,8 +357,6 @@ export class OrdersService {
       return created;
     });
 
-    // `acceptance` rides along so a kitchen screen can sound the alert for an
-    // order that is waiting on a yes/no (it has no ticket to announce yet).
     this.realtime.emitToBranch(branchId, 'order.created', {
       id: order.id,
       acceptance,
@@ -392,16 +364,9 @@ export class OrdersService {
 
     const full = await this.getOrder(branchId, order.id);
 
-    // "New order" is targeted by permission, not a hardcoded role — any
-    // custom role holding kds.manage (the same key that gates the KDS
-    // screens themselves, see packages/types/src/permissions.ts) gets it,
-    // so a renamed/custom kitchen role never silently stops receiving
-    // orders. Best-effort: a notification failure must never fail order
-    // creation, which has already committed by this point — log and move on.
     try {
       const who = full.guestName ?? full.customer?.name ?? undefined;
       if (acceptance === 'PENDING') {
-        // Needs a decision: goes to anyone who can accept/cancel orders.
         await this.notifications.notifyByPermission(branchId, 'orders.accept', {
           type: 'order.pending',
           title: 'New online order — accept?',
@@ -546,13 +511,6 @@ export class OrdersService {
     return this.getOrder(branchId, updated.id);
   }
 
-  // Realistic floor rule: once the kitchen has actually started cooking (or
-  // finished) any ticket, the order can no longer be cancelled from the
-  // floor — food already in progress must be voided/wasted through
-  // inventory instead, not silently disappeared. Cancelling is only safe
-  // while every KOT is still NEW/ACCEPTED (queued, not yet fired).
-  // Dashboard Orders page. `tab` picks the lifecycle bucket; `channel`/`type`
-  // are the Online/Offline and Takeaway/Delivery/Dine-in classifiers.
   async listForManagement(
     branchId: string,
     filters: {
@@ -606,8 +564,6 @@ export class OrdersService {
       );
     }
     await this.prisma.$transaction(async (tx) => {
-      // Compare-and-set: two staff tapping Accept at once (or a double tap)
-      // must not both pass, or the kitchen would get the tickets twice.
       const flipped = await tx.order.updateMany({
         where: { id: orderId, status: 'OPEN', acceptance: 'PENDING' },
         data: {
@@ -653,9 +609,6 @@ export class OrdersService {
     return this.getOrder(branchId, orderId);
   }
 
-  // Declining an incoming order. The order is kept (acceptance REJECTED,
-  // status CANCELLED, source ONLINE_DECLINED) with who declined it and why;
-  // nothing is deleted.
   async rejectOrder(
     branchId: string,
     orderId: string,
@@ -669,10 +622,6 @@ export class OrdersService {
     });
   }
 
-  // Permanently removes finished (PAID / CANCELLED) orders. Admin-only twice
-  // over — the orders.delete permission AND an OWNER/ADMINISTRATOR role — and
-  // the caller must re-enter their own password. Each removed order leaves an
-  // audit row carrying a snapshot so the sale can still be reconstructed.
   async deleteFinishedOrders(
     branchId: string,
     actor: SessionUser,
@@ -743,9 +692,6 @@ export class OrdersService {
     return { deleted: ids.length };
   }
 
-  // Frees a table only when nothing else is still open on it. Two bills can
-  // share a table (a second round opened separately, a QR order), so "this
-  // order is done" must not blank the table out from under the other one.
   private async releaseTableIfIdle(
     tx: Prisma.TransactionClient,
     tableId: string | null,
@@ -781,12 +727,6 @@ export class OrdersService {
     );
   }
 
-  // Cancels an unpaid order. Rules (unchanged): only OPEN orders, and not
-  // once the kitchen has started cooking. An OPEN order has taken no payment
-  // and no stock (stock leaves at checkout), so there is nothing to reverse;
-  // paid orders go through refund() instead. The status flip is conditional on
-  // OPEN, so a checkout racing this call can never end up both PAID and
-  // CANCELLED.
   async cancelOrder(
     branchId: string,
     orderId: string,
@@ -801,11 +741,6 @@ export class OrdersService {
     });
   }
 
-  // The one path that takes an order off the floor, whoever asked for it:
-  // staff, the guest, the kitchen refusing the only ticket, or a declined
-  // online order. The record always stays (status CANCELLED + source + reason
-  // + who/when + audit row); money and stock are untouched because neither
-  // has moved before payment.
   private async withdrawOrder(
     branchId: string,
     orderId: string,
@@ -981,8 +916,6 @@ export class OrdersService {
     return order;
   }
 
-  // Once a part-payment is on a bill its figures are fixed (see resolveBill),
-  // so lines can no longer be added, changed or removed under it.
   private assertNoPayments(order: { payments: unknown[] }) {
     if (order.payments.length > 0) {
       throw new ConflictException(
@@ -991,8 +924,6 @@ export class OrdersService {
     }
   }
 
-  // Header corrections on an open bill. Moving to another table keeps the
-  // order (and its tickets) intact and fixes both tables' status together.
   async updateOrder(
     branchId: string,
     orderId: string,
@@ -1077,8 +1008,6 @@ export class OrdersService {
     return this.getOrder(branchId, orderId);
   }
 
-  // The kitchen must not lose track of food it is already making, so a line
-  // can only be lowered/removed while its ticket is still queued.
   private async assertLineNotStarted(
     tx: Prisma.TransactionClient,
     itemId: string,
@@ -1166,7 +1095,6 @@ export class OrdersService {
     await this.prisma.$transaction(async (tx) => {
       await this.assertLineNotStarted(tx, itemId);
       await tx.orderItem.delete({ where: { id: itemId } });
-      // A ticket left with nothing on it is cancelled, not left dangling.
       const empty = await tx.kot.findMany({
         where: { orderId, items: { none: {} }, status: { not: 'CANCELLED' } },
         select: { id: true },
@@ -1223,10 +1151,6 @@ export class OrdersService {
     };
   }
 
-  // Everything that decides what a bill comes to, from the order as it stands
-  // plus what the cashier entered. Once a payment has been taken the figures
-  // are locked to what was stored then (a later round of payments must settle
-  // the same bill), and further adjustments are refused rather than ignored.
   private async resolveBill(
     branchId: string,
     order: Prisma.OrderGetPayload<{
@@ -1290,9 +1214,6 @@ export class OrdersService {
         taxRatePercent: Number(item.taxRateSnapshot),
       }),
     );
-    // Coupon / happy-hour discount, worked out on the bill's own subtotal and
-    // added to any manual discount. A bad coupon code throws here, before
-    // anything is charged.
     const auto = await this.marketing.resolveCheckoutDiscount(
       branchId,
       round2(lines.reduce((sum, l) => sum + l.lineTotal, 0)),
@@ -1317,9 +1238,6 @@ export class OrdersService {
     return { bill, locked, paid, auto, pointsToRedeem };
   }
 
-  // The figures a bill would settle at right now - what the Print Bill button
-  // and the payment summary show. Read-only: nothing is saved, no status
-  // changes, so it can be run any number of times.
   async previewBill(branchId: string, orderId: string, adj: BillPreviewDto) {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, branchId },
@@ -1386,9 +1304,6 @@ export class OrdersService {
     };
   }
 
-  // Receipt data plus the numbers to print for it. A paid order prints what
-  // was stored; an open one prints the bill as previewed, marked provisional,
-  // so the paper always matches what Complete Payment will charge.
   async getBillForPrint(
     branchId: string,
     orderId: string,
@@ -1439,7 +1354,6 @@ export class OrdersService {
     });
     if (!order) throw new NotFoundException('Order not found');
 
-    // A retry of an attempt that already went through gets that result back.
     if (dto.requestId) {
       const replay = order.payments.some(
         (p) => p.clientRequestId === dto.requestId,
@@ -1449,8 +1363,6 @@ export class OrdersService {
     if (order.status !== 'OPEN') {
       throw new BadRequestException('Order is not open for checkout');
     }
-    // Accepting is a separate decision from paying: an incoming order nobody
-    // has accepted yet cannot be settled.
     if (order.acceptance === 'PENDING') {
       throw new ConflictException(
         'This order has not been accepted yet - accept it before taking payment',
@@ -1463,10 +1375,6 @@ export class OrdersService {
     });
     const loyaltyEarnPerCurrency = branch.restaurant.loyaltyEarnPerCurrency;
 
-    // A customer can be attached at billing time instead of when the order
-    // was opened — walk-ins don't need a name up front, staff can add one
-    // once the guest is ready to pay. Falls back to whatever was already on
-    // the order (e.g. attached via QR order or set at cart time).
     let effectiveCustomerId = order.customerId;
     if (!effectiveCustomerId && dto.customerId) {
       const customer = await this.prisma.customer.findFirst({
@@ -1513,12 +1421,6 @@ export class OrdersService {
             }
             actualPointsRedeemed = pointsToRedeem;
             loyaltyDiscountAmount = bill.loyaltyDiscountAmount;
-            // Guarded atomic decrement, not a read-then-write `set`: two
-            // concurrent checkouts redeeming points for the same customer
-            // could otherwise both read the same stale balance and one
-            // redemption would be silently lost. The `loyaltyPoints: { gte }`
-            // guard only lets the update through if the balance is still
-            // sufficient at update time.
             const redeemResult = await tx.customer.updateMany({
               where: {
                 id: effectiveCustomerId,
@@ -1587,8 +1489,6 @@ export class OrdersService {
           });
         }
 
-        // The bill's figures are fixed by the first payment, whether or not
-        // it settles the bill.
         const lockedFigures = locked
           ? {}
           : {
@@ -1615,10 +1515,6 @@ export class OrdersService {
           return;
         }
 
-        // Stock moves exactly once, in this same transaction as the
-        // OPEN->PAID update below (a losing concurrent checkout rolls its
-        // deduction back). Shortages never block the sale; unmapped tracked
-        // items are reported after commit instead of being skipped silently.
         const deduction = await this.inventory.deductForOrder(
           tx,
           branchId,
@@ -1633,9 +1529,6 @@ export class OrdersService {
 
         await this.releaseTableIfIdle(tx, order.tableId, orderId);
 
-        // Loyalty earn on net spend (excluding tip), only once the sale is
-        // actually paid — an atomic increment (race-free by construction, no
-        // read-then-write window) rather than a computed `set`.
         if (effectiveCustomerId) {
           const netSpend = round2(
             bill.subtotal - bill.discountAmount - loyaltyDiscountAmount,
@@ -1649,15 +1542,6 @@ export class OrdersService {
           }
         }
 
-        // `status: 'OPEN'` in the where clause is the actual concurrency
-        // guard: the initial status check above ran outside this
-        // transaction, so two simultaneous checkout requests for the same
-        // order could otherwise both pass it and both reach here, producing
-        // two payment rows, a double inventory deduction and double loyalty
-        // points. This update only succeeds if the row is still OPEN at
-        // commit time; Prisma throws P2025 (caught below) for the loser, and
-        // the whole transaction — including the gift card debit and loyalty
-        // changes already applied above — rolls back with it.
         await tx.order.update({
           where: { id: orderId, status: 'OPEN' },
           data: {
@@ -1667,8 +1551,6 @@ export class OrdersService {
             payments: { create: paymentRows },
           },
         });
-        // Spain VERI*FACTU: the sale's fiscal record is written in this same transaction, so a sale
-        // is never paid without it (and a failure to produce it rolls the payment back).
         await this.verifactu.recordPaidOrder(tx, orderId);
       });
     } catch (err) {
@@ -1678,7 +1560,6 @@ export class OrdersService {
             'This order was already checked out by another request.',
           );
         }
-        // Same requestId arrived twice at once: the second is a replay.
         if (err.code === 'P2002' && dto.requestId) {
           return this.checkoutResult(branchId, orderId);
         }
@@ -1761,7 +1642,6 @@ export class OrdersService {
     };
   }
 
-  // Current settlement state of an order, for answering a replayed request.
   private async checkoutResult(branchId: string, orderId: string) {
     const updated = await this.prisma.order.findFirstOrThrow({
       where: { id: orderId, branchId },
@@ -1806,14 +1686,6 @@ export class OrdersService {
     }
 
     const refund = await this.prisma.$transaction(async (tx) => {
-      // Row lock: bumping the order row here (rather than only reading it)
-      // holds a Postgres row lock for the rest of this transaction, so a
-      // second concurrent refund request on the same order blocks here
-      // until the first commits — then its own re-read of `refunds` below
-      // sees the first refund and correctly recomputes what's still
-      // refundable. Without this, two simultaneous refund requests could
-      // both read the same pre-refund `refundable` amount and together
-      // refund more than the order was ever paid for.
       await tx.order.update({
         where: { id: orderId },
         data: { updatedAt: new Date() },
@@ -1840,10 +1712,6 @@ export class OrdersService {
       });
       await this.verifactu.recordRefund(tx, orderId, created.id, dto.amount);
 
-      // Money-only refunds never touch stock. Stock comes back only for the
-      // units the staff member says were physically returned, capped at what
-      // was sold minus what earlier refunds already returned, as compensating
-      // REVERSAL movements (the original consumption rows stay untouched).
       if (dto.returnedItems?.length) {
         const items = await tx.orderItem.findMany({
           where: { orderId },
@@ -1887,10 +1755,6 @@ export class OrdersService {
       }
 
       if (dto.method === 'STORE_CREDIT' && order.customerId) {
-        // Atomic increment, not read-then-write: two concurrent
-        // STORE_CREDIT refunds for the same customer (from different
-        // orders) could otherwise both read the same stale walletBalance
-        // and one credit would be silently lost.
         await tx.customer.update({
           where: { id: order.customerId },
           data: { walletBalance: { increment: dto.amount } },
@@ -1963,8 +1827,6 @@ export class OrdersService {
           taxRatePercent: Number(item.taxRateSnapshot),
         }),
       );
-      // Discount is intentionally not recomputed here — it's re-entered at
-      // checkout time for the merged bill, same as any other order.
       const totals = computeOrderTotals(lines);
 
       const result = await tx.order.update({
@@ -2011,8 +1873,6 @@ export class OrdersService {
     const menuItem = menuItemById.get(cartItem.menuItemId);
     if (!menuItem) throw new BadRequestException('Menu item not found');
 
-    // Portion decides the base price and a label baked into the name
-    // snapshot, so KOTs, receipts, KDS and reports all show "(Half)" etc.
     let portionBase = Number(menuItem.price);
     let portionSuffix = '';
     if (cartItem.portion === 'HALF' || cartItem.portion === 'FULL') {
@@ -2022,7 +1882,6 @@ export class OrdersService {
         );
       }
       if (cartItem.portion === 'HALF') portionBase = Number(menuItem.halfPrice);
-      // Staff may type their own price for Half/Full too.
       if (allowCustomPortion && cartItem.customPrice != null) {
         portionBase = cartItem.customPrice;
       }
@@ -2050,12 +1909,6 @@ export class OrdersService {
       0,
     );
     const taxRatePercent = Number(menuItem.taxRatePercent);
-    // In EXCLUSIVE mode (US sales tax) menuItem.price + modifiers is the
-    // pre-tax price, so it's grossed up to the inclusive amount here — the
-    // one conversion point; everything past this line (priceLine, the
-    // stored lineTotal/unitPriceSnapshot, receipts) works off that
-    // inclusive figure exactly as the original India-only pricing did, so
-    // "qty × unit price" on a receipt still reconciles to the line total.
     const unitPriceInclusive = toEffectiveInclusiveUnitPrice(
       round2(basePrice + modifierTotal),
       taxRatePercent,
@@ -2081,10 +1934,6 @@ export class OrdersService {
     };
   }
 
-  // Next number for today: highest existing sequence + 1, not a row count. A
-  // count collides with an existing number as soon as any earlier order of the
-  // day has been deleted (orders.delete), and that surfaced as a 409 on the
-  // unique (branchId, orderNumber) index.
   private async nextOrderNumber(branchId: string): Promise<string> {
     const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const latest = await this.prisma.order.findFirst({
@@ -2097,12 +1946,6 @@ export class OrdersService {
     return `${datePart}-${String(next).padStart(4, '0')}`;
   }
 
-  /**
-   * Every selected modifier must belong to a group attached to that menu
-   * item in this branch — otherwise a caller could price an item with some
-   * other item's (or another tenant's) modifiers. For guest-facing orders
-   * the group's min/max/required limits are enforced too.
-   */
   private async validateModifierSelections(
     branchId: string,
     items: CartItemDto[],
@@ -2146,7 +1989,6 @@ export class OrdersService {
     }
   }
 
-  /** True when a scheduled order is still too far off to cook. */
   private isDeferred(scheduledFor?: Date): boolean {
     return (
       !!scheduledFor &&
@@ -2156,11 +1998,6 @@ export class OrdersService {
 
   private static readonly SCHEDULE_LEAD_MS = 25 * 60_000;
 
-  /**
-   * Sends scheduled orders to the kitchen once they are within the lead
-   * window. Safe to call repeatedly: an order that already has tickets (or
-   * is still awaiting acceptance / was rejected) is skipped.
-   */
   async releaseDueScheduledOrders(): Promise<number> {
     const due = await this.prisma.order.findMany({
       where: {
@@ -2223,9 +2060,6 @@ export class OrdersService {
       itemsByStation.set(stationId, bucket);
     }
 
-    // Start after any KOTs this order already has — addItems() can call this
-    // a second time for a later round, and ticket numbers must stay unique
-    // per order for kitchen staff to tell rounds apart.
     let ticketSeq = (await tx.kot.count({ where: { orderId } })) + 1;
     for (const [stationId, items] of itemsByStation) {
       const kot = await tx.kot.create({
@@ -2243,12 +2077,6 @@ export class OrdersService {
     }
   }
 
-  // Moves a kitchen ticket one step forward (NEW -> ACCEPTED -> PREPARING ->
-  // READY -> SERVED). The move is checked against the shared state machine and
-  // applied as a compare-and-set on the status the caller saw, so a stale
-  // screen or a double tap can neither skip a step nor repeat one. Asking for
-  // the status the ticket already has is a harmless no-op (no second
-  // timestamp, event or notification).
   async updateKotStatus(
     branchId: string,
     kotId: string,
@@ -2325,10 +2153,6 @@ export class OrdersService {
       },
     });
 
-    // Waiter assignment lives on Table (assignedWaiterId), not Order — a
-    // KOT's order carries a table only for dine-in; takeaway/delivery orders
-    // have no table and therefore no assigned waiter to notify, which is
-    // exactly the "skip silently if not set" case.
     const assignedWaiterId = kot.order.table?.assignedWaiterId;
     if (target === 'READY' && assignedWaiterId) {
       try {
@@ -2351,18 +2175,6 @@ export class OrdersService {
     return updated;
   }
 
-  // The kitchen declining a ticket. It is never a silent disappearance: the
-  // ticket is kept as REJECTED with who/when/why, the guest-facing order is
-  // updated to match, and an audit row is written.
-  //   - NEW / ACCEPTED: any kitchen user may reject.
-  //   - PREPARING: food is already in progress, so the caller must confirm it
-  //     explicitly and hold orders.cancel as well (checked by the controller
-  //     via `mayRejectStarted`).
-  //   - READY / SERVED / already withdrawn: not rejectable.
-  // If this was the order's only live ticket and nothing is paid, the whole
-  // order is withdrawn (source KITCHEN_REJECTED) so the table is freed and the
-  // order stops showing as open. If other rounds are still live, only this
-  // ticket's lines come off the bill.
   async rejectKot(
     branchId: string,
     kotId: string,
@@ -2371,6 +2183,7 @@ export class OrdersService {
       reason: string;
       confirmStarted?: boolean;
       mayRejectStarted: boolean;
+      itemIds?: string[];
     },
   ) {
     const reason = input.reason.trim();
@@ -2416,6 +2229,71 @@ export class OrdersService {
       throw new BadRequestException(
         'This order already has a payment - refund it instead of rejecting a ticket',
       );
+    }
+
+    const requestedKotItemIds = Array.from(
+      new Set(
+        (input.itemIds ?? []).filter((id) =>
+          kot.items.some((i) => i.id === id),
+        ),
+      ),
+    );
+    const isPartialSelection =
+      requestedKotItemIds.length > 0 &&
+      requestedKotItemIds.length < kot.items.length;
+
+    if (isPartialSelection) {
+      const selectedKotItems = kot.items.filter((i) =>
+        requestedKotItemIds.includes(i.id),
+      );
+      const selectedOrderItemIds = selectedKotItems.map((i) => i.orderItemId);
+      const partialRejectedLines = selectedKotItems.map((i) => ({
+        item: i.orderItem.nameSnapshot,
+        quantity: i.orderItem.quantity,
+        lineTotal: i.orderItem.lineTotal.toString(),
+      }));
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.kotItem.deleteMany({
+          where: { id: { in: requestedKotItemIds }, kotId },
+        });
+        if (selectedOrderItemIds.length > 0) {
+          await tx.orderItem.deleteMany({
+            where: { id: { in: selectedOrderItemIds }, orderId: order.id },
+          });
+        }
+        await this.recomputeTotals(tx, order.id);
+      });
+
+      this.realtime.emitToBranch(branchId, 'kot.updated', {
+        id: kotId,
+        orderId: order.id,
+        status: current,
+      });
+      this.realtime.emitToBranch(branchId, 'order.updated', { id: order.id });
+
+      await this.audit.record({
+        userId,
+        action: 'kot.items_rejected',
+        entity: 'Kot',
+        entityId: kotId,
+        metadata: {
+          orderNumber: order.orderNumber,
+          ticketNumber: kot.ticketNumber,
+          from: current,
+          reason,
+          kitchenStarted: started,
+          rejectedItems: partialRejectedLines,
+        },
+      });
+
+      return this.prisma.kot.findFirst({
+        where: { id: kotId, order: { branchId } },
+        include: {
+          items: { include: { orderItem: true } },
+          order: { include: { kots: true, payments: true } },
+        },
+      });
     }
 
     const otherLive = order.kots.some(
@@ -2468,10 +2346,6 @@ export class OrdersService {
         return;
       }
 
-      // Another round is still being worked: take only this ticket's lines
-      // off the bill so the guest is not charged for what was refused. Its
-      // KotItem rows are removed with the lines, so the rejected lines are
-      // preserved in the audit snapshot below.
       if (lineIds.length > 0) {
         await tx.orderItem.deleteMany({ where: { id: { in: lineIds } } });
         await this.recomputeTotals(tx, order.id);

@@ -124,6 +124,7 @@ export class KdsService {
       reason: string;
       confirmStarted?: boolean;
       mayRejectStarted: boolean;
+      itemIds?: string[];
     },
   ) {
     return this.ordersService.rejectKot(branchId, kotId, userId, input);

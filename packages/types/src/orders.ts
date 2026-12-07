@@ -116,16 +116,25 @@ export const publicOrderSchema = z.object({
 });
 export type PublicOrderDto = z.infer<typeof publicOrderSchema>;
 
-// Self-service kiosk order. No name or any other personal data is collected.
-// requestId is a client-generated idempotency key: the kiosk keeps the same
-// one for every retry of the same basket, so a dropped connection can never
-// turn into a second order. Free-text kitchen notes are deliberately not
-// accepted on this unauthenticated surface.
+// Self-service kiosk order.
+// customerName and customerPhone (exact 10 digits) are required; customerEmail is optional.
 export const kioskServiceTypeSchema = z.enum(["DINE_IN", "TAKEAWAY"]);
 export type KioskServiceType = z.infer<typeof kioskServiceTypeSchema>;
+
+const optionalKioskEmailSchema = z.preprocess(
+  (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+  z.string().trim().email("Please enter a valid email").max(120).optional(),
+);
+
 export const kioskOrderSchema = z.object({
   requestId: z.string().uuid(),
   serviceType: kioskServiceTypeSchema,
+  customerName: z.string().trim().min(1, "Name is required").max(80),
+  customerPhone: z
+    .string()
+    .trim()
+    .regex(/^\d{10}$/, "Mobile number must be exactly 10 digits"),
+  customerEmail: optionalKioskEmailSchema,
   items: z
     .array(
       z.object({
@@ -139,8 +148,6 @@ export const kioskOrderSchema = z.object({
 });
 export type KioskOrderDto = z.infer<typeof kioskOrderSchema>;
 
-// What a cashier may enter against a bill. Shared by the bill preview and
-// checkout so the figures on the printed bill are exactly what is charged.
 const billAdjustmentFields = {
   discountPercent: z.coerce.number().min(0).max(100).optional(),
   discountFlat: z.coerce.number().min(0).optional(),
@@ -162,21 +169,13 @@ export const checkoutSchema = z.object({
     .array(
       z.object({
         method: paymentMethodSchema,
-        // Amount applied to the bill.
         amount: z.coerce.number().positive(),
-        // Cash handed over, when more than `amount` (the difference is the
-        // change given back). Only meaningful for CASH.
         tendered: z.coerce.number().positive().optional(),
         reference: z.string().optional(),
       }),
     )
     .default([]),
-  // Record these payments without closing the bill when they do not cover it
-  // (the rest stays as an outstanding balance). Without it, a short payment
-  // is rejected, as before.
   allowPartial: z.boolean().optional(),
-  // One per checkout attempt; a repeat of the same key is answered with the
-  // original result instead of charging again.
   requestId: z.string().min(8).max(64).optional(),
 });
 export type CheckoutDto = z.infer<typeof checkoutSchema>;
@@ -185,8 +184,6 @@ export const refundSchema = z.object({
   amount: z.coerce.number().positive(),
   reason: z.string().optional(),
   method: paymentMethodSchema,
-  // Units physically handed back with this refund. Only these are returned to
-  // stock; omit for a money-only refund (stock is left as consumed).
   returnedItems: z
     .array(
       z.object({
@@ -199,8 +196,6 @@ export const refundSchema = z.object({
 });
 export type RefundDto = z.infer<typeof refundSchema>;
 
-// Admin-only permanent delete of finished orders; the caller re-enters their
-// own password so a left-open session cannot wipe sales history.
 export const deleteOrdersSchema = z.object({
   orderIds: z.array(z.string().min(1)).min(1).max(200),
   password: z.string().min(1),
@@ -212,7 +207,6 @@ export const mergeOrdersSchema = z.object({
 });
 export type MergeOrdersDto = z.infer<typeof mergeOrdersSchema>;
 
-// Edit an open bill: move it to another table and/or fix header details.
 export const updateOrderSchema = z
   .object({
     tableId: z.string().min(1).optional(),
@@ -224,9 +218,6 @@ export const updateOrderSchema = z
   .refine((v) => Object.keys(v).length > 0, "Nothing to change");
 export type UpdateOrderDto = z.infer<typeof updateOrderSchema>;
 
-// Correct one line of an open bill. Lowering a quantity or removing a line is
-// only possible while the kitchen has not started it; adding more goes
-// through "add items" so the kitchen gets a fresh ticket.
 export const updateOrderItemSchema = z.object({
   quantity: z.number().int().min(1).max(999),
   reason: z.string().trim().max(200).optional(),
@@ -240,17 +231,11 @@ export type RemoveOrderItemDto = z.infer<typeof removeOrderItemSchema>;
 
 export const cancelOrderSchema = z.object({
   reason: z.string().trim().min(1, "A reason is required").max(200),
-  // Required to cancel once the kitchen has started cooking: an explicit
-  // acknowledgement that food is already in progress.
   confirmStarted: z.boolean().optional(),
-  // Who asked for it: staff by default, or the guest changing their mind.
   source: z.enum(["STAFF", "CUSTOMER"]).optional(),
 });
 export type CancelOrderDto = z.infer<typeof cancelOrderSchema>;
 
-// Forward moves only. Declining a ticket goes through rejectKotSchema and
-// withdrawing an order through cancelOrderSchema, so neither can be reached by
-// sending an arbitrary status here.
 export const kotItemStatusUpdateSchema = z.object({
   status: z.enum(["ACCEPTED", "PREPARING", "READY", "SERVED"]),
 });
@@ -258,8 +243,8 @@ export type KotItemStatusUpdateDto = z.infer<typeof kotItemStatusUpdateSchema>;
 
 export const rejectKotSchema = z.object({
   reason: z.string().trim().min(1, "A reason is required").max(200),
-  // Needed once the kitchen has started cooking the ticket.
   confirmStarted: z.boolean().optional(),
+  itemIds: z.array(z.string().min(1)).optional(),
 });
 export type RejectKotDto = z.infer<typeof rejectKotSchema>;
 
@@ -267,7 +252,6 @@ export const rejectOrderSchema = z.object({
   reason: z.string().trim().min(1, "A reason is required").max(200),
 });
 export type RejectOrderDto = z.infer<typeof rejectOrderSchema>;
-
 
 export const publicRequestSchema = z.object({ type: z.enum(["WAITER", "BILL"]) });
 export type PublicRequestDto = z.infer<typeof publicRequestSchema>;

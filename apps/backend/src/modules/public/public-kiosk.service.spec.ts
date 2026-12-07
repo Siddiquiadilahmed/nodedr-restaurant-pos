@@ -60,7 +60,9 @@ function build() {
 const dto = (over: Record<string, unknown> = {}) => ({
   requestId: REQUEST_ID,
   serviceType: 'TAKEAWAY' as const,
-  items: [{ menuItemId: 'i1', quantity: 2, modifierIds: [] }],
+  customerName: 'Guest Customer',
+  customerPhone: '9876543210',
+  items: [{ menuItemId: 'i1', quantity: 2, modifierIds: [] as string[] }],
   ...over,
 });
 

@@ -14,11 +14,11 @@ const SERVICE_LABEL = { DINE_IN: 'Dine-in', TAKEAWAY: 'Takeaway' } as const;
 const MAX_ORDER_ATTEMPTS = 3;
 
 /**
- * Self-service kiosk, reached only through the branch's opaque kioskToken.
- * Deliberately narrow: it can read the customer-visible menu and create one
- * KIOSK order at a time — never read back an order, list orders or touch any
- * staff data. Prices, modifiers and tax are all recomputed by OrdersService
- * (the same code the POS uses); nothing the client sends is trusted for money.
+- Self-service kiosk, reached only through the branch's opaque kioskToken.
+- Deliberately narrow: it can read the customer-visible menu and create one
+- KIOSK order at a time — never read back an order, list orders or touch any
+- staff data. Prices, modifiers and tax are all recomputed by OrdersService
+- (the same code the POS uses); nothing the client sends is trusted for money.
  */
 @Injectable()
 export class PublicKioskService {
@@ -79,6 +79,18 @@ export class PublicKioskService {
     await this.assertAvailable(branch.id, dto.items);
 
     const createdById = await this.resolveActor(branch.id);
+    const customerName = dto.customerName.trim();
+    const customerPhone = dto.customerPhone.trim();
+    const customerEmail = dto.customerEmail?.trim();
+
+    const noteParts = [
+      `Kiosk · ${SERVICE_LABEL[dto.serviceType]}`,
+      `Name: ${customerName}`,
+      `Phone: ${customerPhone}`,
+    ];
+    if (customerEmail) {
+      noteParts.push(`Email: ${customerEmail}`);
+    }
 
     for (let attempt = 1; ; attempt++) {
       try {
@@ -87,7 +99,8 @@ export class PublicKioskService {
           createdById,
           {
             type: 'KIOSK',
-            notes: `Kiosk · ${SERVICE_LABEL[dto.serviceType]}`,
+            guestName: customerName,
+            notes: noteParts.join(' · '),
             items: dto.items.map((i) => ({
               menuItemId: i.menuItemId,
               quantity: i.quantity,

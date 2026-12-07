@@ -114,26 +114,42 @@ function PosPageInner() {
     modifierIds: string[],
     modifierLabel: string,
     portion?: Portion,
+    kitchenNote?: string,
   ) => {
-    const key = cartLineKey(menuItemId, modifierIds, portion);
+    const cleanNote = kitchenNote?.trim() || undefined;
+    const key = cartLineKey(menuItemId, modifierIds, portion, cleanNote);
     setLines((prev) => {
       const existing = prev.find((l) => l.key === key);
       if (existing) {
         return prev.map((l) => (l.key === key ? { ...l, quantity: l.quantity + 1 } : l));
       }
-      return [...prev, { key, menuItemId, name, unitPrice, quantity: 1, modifierIds, modifierLabel, portion }];
+      return [
+        ...prev,
+        {
+          key,
+          menuItemId,
+          name,
+          unitPrice,
+          quantity: 1,
+          modifierIds,
+          modifierLabel,
+          portion,
+          ...(cleanNote ? { kitchenNote: cleanNote } : {}),
+        },
+      ];
     });
   };
 
   const handleSelect = (item: MenuItem) => {
-    if (item.modifierGroups.length > 0 || item.halfPrice != null) {
-      setPickerItem(item);
-      return;
-    }
-    addLine(item.id, item.name, Number(item.price), [], "");
+    setPickerItem(item);
   };
 
-  const handleModifierConfirm = (modifierIds: string[], modifierLabel: string, portion?: Portion) => {
+  const handleModifierConfirm = (
+    modifierIds: string[],
+    modifierLabel: string,
+    portion?: Portion,
+    kitchenNote?: string,
+  ) => {
     if (!pickerItem) return;
     const modifierTotal = modifierIds.reduce((sum, id) => {
       const mod = pickerItem.modifierGroups
@@ -151,6 +167,22 @@ function PosPageInner() {
       modifierIds,
       modifierLabel,
       portion,
+      kitchenNote,
+    );
+  };
+
+  const updateLineNote = (key: string, note: string | undefined) => {
+    const cleanNote = note?.trim() || undefined;
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.key !== key) return l;
+        const nextKey = cartLineKey(l.menuItemId, l.modifierIds, l.portion, cleanNote);
+        return {
+          ...l,
+          key: nextKey,
+          kitchenNote: cleanNote,
+        };
+      }),
     );
   };
 
@@ -171,6 +203,7 @@ function PosPageInner() {
       menuItemId: l.menuItemId,
       quantity: l.quantity,
       modifierIds: l.modifierIds,
+      ...(l.kitchenNote ? { kitchenNote: l.kitchenNote } : {}),
       ...(l.portion
         ? {
             portion: l.portion.kind,
@@ -322,6 +355,7 @@ function PosPageInner() {
                 onIncrement={(key) => updateQuantity(key, 1)}
                 onDecrement={(key) => updateQuantity(key, -1)}
                 onRemove={removeLine}
+                onUpdateNote={updateLineNote}
                 onSubmit={handleSubmit}
                 isSubmitting={createOrder.isPending || addOrderItems.isPending}
                 existingOrderNumber={existingOrder?.orderNumber}

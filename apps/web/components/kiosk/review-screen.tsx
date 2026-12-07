@@ -1,16 +1,10 @@
-"use client";
-
-import { ArrowLeft, CheckCircle2, Printer, RefreshCw, WifiOff } from "lucide-react";
-import { QRCodeSVG } from "qrcode.react";
-import { useRef, useState } from "react";
+import { ArrowLeft, CheckCircle2, RefreshCw } from "lucide-react";
 import { useI18n } from "@/lib/i18n/context";
-import type { KioskMenu } from "@/lib/kiosk-api";
+import type { KioskMenu, KioskOrderResult } from "@/lib/kiosk-api";
 import { basketCount, basketTotal, type BasketLine } from "@/lib/kiosk-basket";
-import type { KioskConfirmation, SubmitState } from "@/lib/kiosk-flow";
-import { orderQrPayload } from "@/lib/scan";
+import type { SubmitState } from "@/lib/kiosk-flow";
 import { BasketLines } from "./basket-lines";
 import { Banner, KButton } from "./kiosk-ui";
-import { printTicket } from "./kiosk-print";
 
 export function ReviewScreen({
   menu,
@@ -21,6 +15,13 @@ export function ReviewScreen({
   fmt,
   header,
   serviceLabel,
+  customerName,
+  customerPhone,
+  customerEmail,
+  customerError,
+  onCustomerNameChange,
+  onCustomerPhoneChange,
+  onCustomerEmailChange,
   onChange,
   onBack,
   onConfirm,
@@ -34,6 +35,13 @@ export function ReviewScreen({
   fmt: (n: number) => string;
   header: React.ReactNode;
   serviceLabel: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  customerError: string | null;
+  onCustomerNameChange: (val: string) => void;
+  onCustomerPhoneChange: (val: string) => void;
+  onCustomerEmailChange: (val: string) => void;
   onChange: (key: string, delta: number) => void;
   onBack: () => void;
   onConfirm: () => void;
@@ -63,7 +71,7 @@ export function ReviewScreen({
         </section>
 
         <section className="flex shrink-0 flex-col justify-between gap-4 rounded-3xl border-2 border-border bg-card p-5 lg:w-[26rem]">
-          <div className="space-y-2">
+          <div className="space-y-3">
             <div className="flex items-baseline justify-between text-[2rem] font-bold">
               <span>{t("kiosk.basket.total")}</span>
               <span className="tabular-nums">{fmt(basketTotal(basket))}</span>
@@ -74,9 +82,61 @@ export function ReviewScreen({
               {taxText}
             </p>
             <p className="text-[1.05rem] font-medium">{t("kiosk.review.payLater")}</p>
+
+            <div className="space-y-2.5 border-t border-border pt-2">
+              <div>
+                <label htmlFor="kiosk-customer-name" className="block text-sm font-semibold">
+                  Name <span className="text-destructive">*</span>
+                </label>
+                <input
+                  id="kiosk-customer-name"
+                  type="text"
+                  value={customerName}
+                  disabled={locked}
+                  onChange={(e) => onCustomerNameChange(e.target.value)}
+                  placeholder="Enter your name"
+                  className="mt-1 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base outline-none focus:border-primary disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="kiosk-customer-phone" className="block text-sm font-semibold">
+                  Mobile Number <span className="text-destructive">*</span>
+                </label>
+                <input
+                  id="kiosk-customer-phone"
+                  type="tel"
+                  value={customerPhone}
+                  disabled={locked}
+                  onChange={(e) => onCustomerPhoneChange(e.target.value)}
+                  placeholder="Enter mobile number"
+                  className="mt-1 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base outline-none focus:border-primary disabled:opacity-60"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="kiosk-customer-email" className="block text-sm font-semibold">
+                  Email <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
+                </label>
+                <input
+                  id="kiosk-customer-email"
+                  type="email"
+                  value={customerEmail}
+                  disabled={locked}
+                  onChange={(e) => onCustomerEmailChange(e.target.value)}
+                  placeholder="Enter email (optional)"
+                  className="mt-1 w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base outline-none focus:border-primary disabled:opacity-60"
+                />
+              </div>
+            </div>
           </div>
 
           <div className="space-y-3">
+            {customerError && (
+              <Banner tone="error" title="Customer Details">
+                {customerError}
+              </Banner>
+            )}
             {!online && (
               <Banner tone="error" title={t("kiosk.offline.title")}>
                 {t("kiosk.offline.body")}
@@ -135,7 +195,7 @@ export function DoneScreen({
   onNewOrder,
 }: {
   menu: KioskMenu;
-  confirmation: KioskConfirmation;
+  confirmation: KioskOrderResult;
   secondsLeft: number;
   fmt: (n: number | string) => string;
   localeTag: string;
@@ -143,80 +203,56 @@ export function DoneScreen({
   onNewOrder: () => void;
 }) {
   const { t } = useI18n();
-  const qrRef = useRef<HTMLDivElement>(null);
-  const [printState, setPrintState] = useState<"idle" | "printing" | "unavailable">("idle");
-
-  const print = async () => {
-    setPrintState("printing");
-    const ok = await printTicket({
-      restaurantName: menu.restaurantName,
-      orderNumber: confirmation.orderNumber,
-      createdAt: confirmation.createdAt,
-      serviceLabel:
-        confirmation.serviceType === "DINE_IN" ? t("kiosk.service.dineIn") : t("kiosk.service.takeaway"),
-      items: confirmation.items,
-      subtotal: confirmation.subtotal,
-      taxAmount: confirmation.taxAmount,
-      totalAmount: confirmation.totalAmount,
-      taxLabel: menu.taxLabel,
-      taxMode: menu.taxMode,
-      locale: localeTag,
-      currency: confirmation.currency,
-      qrSvg: qrRef.current?.innerHTML,
-      labels: {
-        order: t("kiosk.ticket.order"),
-        total: t("kiosk.ticket.total"),
-        taxIncluded: t("kiosk.ticket.taxIncluded"),
-        notPaid: t("kiosk.ticket.notPaid"),
-        payAtCounter: t("kiosk.ticket.payAtCounter"),
-      },
-    });
-    setPrintState(ok ? "idle" : "unavailable");
-  };
+  const timeText = new Date(confirmation.createdAt).toLocaleTimeString(localeTag, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-6 overflow-y-auto px-8 py-6 text-center">
-      <CheckCircle2 className="h-24 w-24 text-success" aria-hidden />
-      <h1 className="text-[3rem] font-bold">{t("kiosk.done.title")}</h1>
-      <div role="status" aria-live="polite">
-        <p className="text-[1.5rem] text-muted-foreground">{t("kiosk.done.number")}</p>
-        <p data-testid="order-number" className="text-[5.5rem] font-extrabold leading-none tracking-wide text-primary tabular-nums">
-          {confirmation.orderNumber.split("-").pop()}
-        </p>
-        <p className="mt-1 text-[1rem] text-muted-foreground tabular-nums">{confirmation.orderNumber}</p>
-      </div>
-      <p className="text-[1.5rem] font-semibold">{t("kiosk.done.pay")}</p>
-      <p className="text-[1.25rem] tabular-nums">
-        {t("kiosk.basket.total")}: <strong>{fmt(confirmation.totalAmount)}</strong>
-      </p>
+    <div className="flex h-full flex-col items-center justify-center p-6">
+      <div className="flex w-full max-w-[36rem] flex-col items-center gap-5 rounded-3xl border-2 border-border bg-card p-8 text-center">
+        <CheckCircle2 className="h-16 w-16 text-emerald-600" aria-hidden />
+        <h1 className="text-[2.2rem] font-bold">{t("kiosk.done.title")}</h1>
+        <p className="text-[1.15rem] text-muted-foreground">{t("kiosk.done.subtitle")}</p>
 
-      {printState === "unavailable" && (
-        <div className="w-full max-w-[40rem]">
-          <Banner tone="warning" title={t("kiosk.done.printUnavailable")} />
+        <div className="w-full rounded-2xl bg-secondary/60 p-4">
+          <p className="text-sm uppercase tracking-wider text-muted-foreground">{t("kiosk.done.orderNumber")}</p>
+          <p className="mt-1 text-[2.4rem] font-extrabold tracking-tight tabular-nums">
+            #{confirmation.orderNumber}
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {menu.branchName} · {timeText}
+          </p>
         </div>
-      )}
 
-      <div className="flex flex-wrap items-center justify-center gap-4">
-        <KButton variant="secondary" large loading={printState === "printing"} onClick={print}>
-          <Printer className="h-6 w-6" aria-hidden />
-          {t("kiosk.done.print")}
-        </KButton>
-        <KButton large onClick={onNewOrder}>
+        <div className="w-full space-y-2 border-y border-border py-4 text-left">
+          {confirmation.items.map((item, idx) => (
+            <div key={`${item.name}-${idx}`} className="flex items-baseline justify-between gap-3 text-[1.05rem]">
+              <span>
+                <strong className="tabular-nums">{item.quantity}×</strong> {item.name}
+              </span>
+              <span className="font-semibold tabular-nums">{fmt(item.lineTotal)}</span>
+            </div>
+          ))}
+          <div className="flex items-baseline justify-between pt-2 text-[1.35rem] font-bold">
+            <span>{t("kiosk.basket.total")}</span>
+            <span className="tabular-nums">{fmt(confirmation.totalAmount)}</span>
+          </div>
+        </div>
+
+        <p className="text-sm font-medium text-muted-foreground">{t("kiosk.done.payAtCounter")}</p>
+        {!online && (
+          <Banner tone="info" title={t("kiosk.done.offlineNote")}>
+            {t("kiosk.offline.body")}
+          </Banner>
+        )}
+
+        <KButton large className="w-full" onClick={onNewOrder}>
           {t("kiosk.done.newOrder")}
         </KButton>
-      </div>
-      <p className="text-[1.1rem] text-muted-foreground tabular-nums" aria-live="off">
-        {t("kiosk.done.autoReturn", { seconds: secondsLeft })}
-      </p>
-      {!online && (
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <WifiOff className="h-5 w-5" aria-hidden /> {t("kiosk.offline.title")}
-        </div>
-      )}
-
-      {/* Source for the ticket's order QR (read by staff scanners). Not shown. */}
-      <div ref={qrRef} className="hidden" aria-hidden>
-        <QRCodeSVG value={orderQrPayload(confirmation.orderNumber)} size={160} marginSize={1} />
+        <p className="text-xs text-muted-foreground tabular-nums">
+          {t("kiosk.done.autoReset", { seconds: secondsLeft })}
+        </p>
       </div>
     </div>
   );

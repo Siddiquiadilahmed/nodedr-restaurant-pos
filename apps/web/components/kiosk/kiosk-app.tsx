@@ -28,12 +28,24 @@ export function KioskApp({ token }: { token: string }) {
   const keepAwake = useScreenAwake();
   useKioskServiceWorker();
 
+  // ---- customer details ------------------------------------------------
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerError, setCustomerError] = useState<string | null>(null);
+
+  const clearCustomer = useCallback(() => {
+    setCustomerName("");
+    setCustomerPhone("");
+    setCustomerEmail("");
+    setCustomerError(null);
+  }, []);
+
   const menuQuery = useQuery({
     queryKey: ["kiosk-menu", token],
     queryFn: () => kioskApi.menu(token),
     retry: false,
     staleTime: 30_000,
-    // Polls only while the server can't be reached, and gently.
     refetchInterval: (q) =>
       q.state.status === "error" && (q.state.error as KioskApiError)?.kind !== "notFound"
         ? MENU_RETRY_MS
@@ -61,6 +73,25 @@ export function KioskApp({ token }: { token: string }) {
   const inFlight = useRef(false);
   const submit = async () => {
     if (!menu || !state.serviceType || inFlight.current || state.submit.status === "pending") return;
+
+    const cleanName = customerName.trim();
+    const cleanPhone = customerPhone.replace(/\D/g, "").slice(0, 10);
+    const cleanEmail = customerEmail.trim();
+
+    if (!cleanName) {
+      setCustomerError("Please enter your name.");
+      return;
+    }
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      setCustomerError("Mobile number must be exactly 10 digits.");
+      return;
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setCustomerError("Please enter a valid email address or leave it blank.");
+      return;
+    }
+    setCustomerError(null);
+
     inFlight.current = true;
     const fresh = uuid();
     const requestId = state.requestId ?? fresh; // retry => identical key
@@ -69,8 +100,12 @@ export function KioskApp({ token }: { token: string }) {
       const result = await kioskApi.order(token, {
         requestId,
         serviceType: state.serviceType,
+        customerName: cleanName,
+        customerPhone: cleanPhone,
+        ...(cleanEmail ? { customerEmail: cleanEmail } : {}),
         items: toOrderItems(state.basket),
       });
+      clearCustomer();
       dispatch({ type: "SUBMIT_OK", confirmation: result });
     } catch (err) {
       const e = err instanceof KioskApiError ? err : new KioskApiError("network", "No connection");
@@ -94,12 +129,13 @@ export function KioskApp({ token }: { token: string }) {
   const [idleWarn, setIdleWarn] = useState<number | null>(null);
   const reset = useCallback(() => {
     dispatch({ type: "RESET" });
+    clearCustomer();
     setIdleWarn(null);
     setConfirmCancel(false);
     setLocale("en");
     void menuQuery.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [setLocale]);
+  }, [setLocale, clearCustomer]);
 
   const interacting =
     state.step === "service" || state.step === "menu" || state.step === "review";
@@ -170,7 +206,6 @@ export function KioskApp({ token }: { token: string }) {
         load={load}
         onRetry={() => void menuQuery.refetch()}
         onStart={() => {
-          // A real tap: the only moment the browser lets us keep the screen on / go full-screen.
           keepAwake();
           if (!document.fullscreenElement) {
             void document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
@@ -215,6 +250,23 @@ export function KioskApp({ token }: { token: string }) {
         fmt={fmt}
         header={header}
         serviceLabel={serviceLabel}
+        customerName={customerName}
+        customerPhone={customerPhone}
+        customerEmail={customerEmail}
+        customerError={customerError}
+        onCustomerNameChange={(val) => {
+          setCustomerName(val);
+          if (customerError) setCustomerError(null);
+        }}
+        onCustomerPhoneChange={(val) => {
+          const digitsOnly = val.replace(/\D/g, "").slice(0, 10);
+          setCustomerPhone(digitsOnly);
+          if (customerError) setCustomerError(null);
+        }}
+        onCustomerEmailChange={(val) => {
+          setCustomerEmail(val);
+          if (customerError) setCustomerError(null);
+        }}
         onChange={(key, delta) => dispatch({ type: "CHANGE_QTY", key, delta })}
         onBack={() => dispatch({ type: "GOTO", step: "menu" })}
         onConfirm={() => void submit()}

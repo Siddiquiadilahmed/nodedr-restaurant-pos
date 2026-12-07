@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { Portion, PortionKind } from "@/components/pos/cart-line";
 
+const QUICK_NOTE_TAGS = ["Less spicy", "Extra spicy", "Less salt", "Extra salt"] as const;
+
 // Structural subset of an item, so both the staff POS menu and the public
 // QR menu can use this picker.
 export interface PickerItem {
@@ -56,7 +58,7 @@ function ModifierPickerBody({
 }: {
   item: PickerItem;
   allowCustom: boolean;
-  onConfirm: (modifierIds: string[], modifierLabel: string, portion?: Portion) => void;
+  onConfirm: (modifierIds: string[], modifierLabel: string, portion?: Portion, kitchenNote?: string) => void;
 }) {
   const hasPortions = item.halfPrice != null;
   const [portionKind, setPortionKind] = useState<PortionKind>("FULL");
@@ -69,6 +71,7 @@ function ModifierPickerBody({
   });
   const customPrice = prices[portionKind];
   const [selected, setSelected] = useState<Record<string, Set<string>>>(() => defaultSelection(item));
+  const [kitchenNote, setKitchenNote] = useState("");
 
   const groups = item.modifierGroups.map((g) => g.modifierGroup);
 
@@ -83,6 +86,18 @@ function ModifierPickerBody({
         current.add(modifierId);
       }
       return { ...prev, [groupId]: current };
+    });
+  };
+
+  const handleQuickTag = (tag: string) => {
+    setKitchenNote((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return tag;
+      const parts = trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+      if (parts.includes(tag)) {
+        return parts.filter((p) => p !== tag).join(", ");
+      }
+      return `${trimmed}, ${tag}`;
     });
   };
 
@@ -112,7 +127,8 @@ function ModifierPickerBody({
       .flatMap((g) => [...(selected[g.id] ?? [])].map((id) => g.modifiers.find((m) => m.id === id)?.name))
       .filter(Boolean)
       .join(", ");
-    onConfirm(allSelected, label, portion);
+    const cleanNote = kitchenNote.trim() || undefined;
+    onConfirm(allSelected, label, portion, cleanNote);
   };
 
   return (
@@ -212,6 +228,42 @@ function ModifierPickerBody({
             </div>
           </div>
         ))}
+
+        <div className="flex flex-col gap-2">
+          <label htmlFor="item-kitchen-note" className="text-sm font-medium text-foreground">
+            Notes (optional)
+          </label>
+          <Input
+            id="item-kitchen-note"
+            placeholder="e.g. Less spicy, no onion..."
+            maxLength={200}
+            value={kitchenNote}
+            onChange={(e) => setKitchenNote(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_NOTE_TAGS.map((tag) => {
+              const active = kitchenNote
+                .split(",")
+                .map((s) => s.trim())
+                .includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => handleQuickTag(tag)}
+                  className={cn(
+                    "rounded-full border px-2.5 py-1 text-xs transition-colors",
+                    active
+                      ? "border-primary bg-accent text-accent-foreground"
+                      : "border-border text-muted-foreground hover:bg-secondary hover:text-foreground",
+                  )}
+                >
+                  {tag}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       <DialogFooter>
@@ -231,7 +283,7 @@ export function ModifierPickerDialog({
   item: PickerItem | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onConfirm: (modifierIds: string[], modifierLabel: string, portion?: Portion) => void;
+  onConfirm: (modifierIds: string[], modifierLabel: string, portion?: Portion, kitchenNote?: string) => void;
   allowCustom?: boolean;
 }) {
   return (
@@ -242,8 +294,8 @@ export function ModifierPickerDialog({
             key={item.id}
             item={item}
             allowCustom={allowCustom}
-            onConfirm={(modifierIds, label, portion) => {
-              onConfirm(modifierIds, label, portion);
+            onConfirm={(modifierIds, label, portion, kitchenNote) => {
+              onConfirm(modifierIds, label, portion, kitchenNote);
               onOpenChange(false);
             }}
           />

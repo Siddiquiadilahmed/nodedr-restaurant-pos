@@ -62,6 +62,7 @@ export function TicketCard({ ticket, branchId }: { ticket: KotTicket; branchId: 
   const isFresh = ticket.status === "NEW" && elapsed < FRESH_MINUTES;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const reject = useRejectKot(branchId);
   const { data: me } = useCurrentUser();
   // Rejecting before cooking starts is for anyone on the kitchen screen; food
@@ -70,6 +71,22 @@ export function TicketCard({ ticket, branchId }: { ticket: KotTicket; branchId: 
   const canReject =
     (ticket.status === "NEW" || ticket.status === "ACCEPTED" || started) &&
     (!started || hasPermission(me?.user, "orders.cancel"));
+
+  const toggleItem = (itemId: string) => {
+    setSelectedItemIds((prev) =>
+      prev.includes(itemId) ? prev.filter((id) => id !== itemId) : [...prev, itemId],
+    );
+  };
+
+  const partialItemIds =
+    selectedItemIds.length > 0 && selectedItemIds.length < ticket.items.length
+      ? selectedItemIds
+      : undefined;
+
+  const selectedItemsSummary = ticket.items
+    .filter((item) => selectedItemIds.includes(item.id))
+    .map((item) => `${item.orderItem.quantity}× ${item.orderItem.nameSnapshot}`)
+    .join(", ");
 
   return (
     <Card
@@ -83,18 +100,38 @@ export function TicketCard({ ticket, branchId }: { ticket: KotTicket; branchId: 
       <ReasonDialog
         open={rejectOpen}
         onOpenChange={setRejectOpen}
-        title={`Reject ticket for order #${ticket.order.orderNumber}?`}
-        description={
-          ticket.order.table
-            ? `Table ${ticket.order.table.number} will be told the kitchen cannot make this. The ticket stays on record with your name and reason.`
-            : "The guest will be told the kitchen cannot make this. The ticket stays on record with your name and reason."
+        title={
+          partialItemIds
+            ? `Reject ${partialItemIds.length} selected item(s) from order #${ticket.order.orderNumber}?`
+            : `Reject ticket for order #${ticket.order.orderNumber}?`
         }
-        warning={started ? "This ticket is already being prepared. Rejecting it means the food in progress is wasted." : undefined}
+        description={
+          partialItemIds
+            ? `Removing: ${selectedItemsSummary}. Remaining items will stay active on this ticket.`
+            : ticket.order.table
+              ? `Table ${ticket.order.table.number} will be told the kitchen cannot make this. The ticket stays on record with your name and reason.`
+              : "The guest will be told the kitchen cannot make this. The ticket stays on record with your name and reason."
+        }
+        warning={
+          started
+            ? "This ticket is already being prepared. Rejecting it means the food in progress is wasted."
+            : undefined
+        }
         reasons={REJECT_REASONS}
-        confirmLabel="Reject ticket"
+        confirmLabel={partialItemIds ? "Reject selected" : "Reject ticket"}
         keepLabel="Keep ticket"
         onSubmit={(reason) =>
-          reject.mutateAsync({ id: ticket.id, reason, confirmStarted: started ? true : undefined })
+          reject.mutateAsync(
+            {
+              id: ticket.id,
+              reason,
+              confirmStarted: started ? true : undefined,
+              itemIds: partialItemIds,
+            },
+            {
+              onSuccess: () => setSelectedItemIds([]),
+            },
+          )
         }
       />
       <ContactDetailsDialog
@@ -144,30 +181,73 @@ export function TicketCard({ ticket, branchId }: { ticket: KotTicket; branchId: 
       )}
 
       <div className="flex flex-col gap-2 border-t border-border pt-3">
-        {ticket.items.map((item) => (
-          <div key={item.id} className="text-sm">
-            <p className="font-medium text-foreground">
-              {item.orderItem.quantity}× {item.orderItem.nameSnapshot}
-            </p>
-            {item.orderItem.modifiers.length > 0 && (
-              <p className="text-xs text-muted-foreground">
-                {item.orderItem.modifiers.map((m) => m.nameSnapshot).join(", ")}
-              </p>
-            )}
-            {item.orderItem.kitchenNote && (
-              <p className="flex items-center gap-1 text-xs text-warning">
-                <Flame className="h-3 w-3" /> {item.orderItem.kitchenNote}
-              </p>
-            )}
+        {selectedItemIds.length > 0 && (
+          <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
+            <span>{selectedItemIds.length} selected to reject</span>
+            <button
+              type="button"
+              onClick={() => setSelectedItemIds([])}
+              className="font-medium text-foreground underline-offset-2 hover:underline"
+            >
+              Clear
+            </button>
           </div>
-        ))}
+        )}
+        {ticket.items.map((item) => {
+          const checked = selectedItemIds.includes(item.id);
+          return (
+            <label
+              key={item.id}
+              className={cn(
+                "flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-sm transition",
+                checked
+                  ? "border-destructive/40 bg-destructive/10"
+                  : "border-transparent hover:bg-secondary/60",
+              )}
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => toggleItem(item.id)}
+                className="mt-1 h-4 w-4 cursor-pointer accent-destructive"
+              />
+              <div className="flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-medium text-foreground">
+                    {item.orderItem.quantity}× {item.orderItem.nameSnapshot}
+                  </p>
+                  {checked && (
+                    <span className="shrink-0 rounded bg-destructive/20 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
+                      To reject
+                    </span>
+                  )}
+                </div>
+                {item.orderItem.modifiers.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    {item.orderItem.modifiers.map((m) => m.nameSnapshot).join(", ")}
+                  </p>
+                )}
+                {item.orderItem.kitchenNote && (
+                  <p className="flex items-center gap-1 text-xs text-warning">
+                    <Flame className="h-3 w-3" /> {item.orderItem.kitchenNote}
+                  </p>
+                )}
+              </div>
+            </label>
+          );
+        })}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         {nextStatus && (
           <Button
             className="h-12 w-full basis-full text-base"
-            disabled={updateStatus.isPending}
+            disabled={updateStatus.isPending || selectedItemIds.length > 0}
+            title={
+              selectedItemIds.length > 0
+                ? "Reject or clear selected items before advancing ticket status"
+                : undefined
+            }
             onClick={() =>
               updateStatus.mutate(
                 { id: ticket.id, status: nextStatus },
@@ -193,7 +273,7 @@ export function TicketCard({ ticket, branchId }: { ticket: KotTicket; branchId: 
             aria-label={`Reject ticket for order ${ticket.order.orderNumber}`}
           >
             <X className="h-5 w-5" aria-hidden />
-            Reject
+            {selectedItemIds.length > 0 ? `Reject (${selectedItemIds.length})` : "Reject"}
           </Button>
         )}
         <Button
