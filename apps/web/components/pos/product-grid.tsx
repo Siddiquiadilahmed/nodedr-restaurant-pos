@@ -21,7 +21,9 @@ export function ProductGrid({
   const [search, setSearch] = useState("");
   const { data: items, isLoading, isError, error, refetch, isFetching } = useMenuItems(branchId, activeCategoryId);
 
-  const filtered = items?.filter((i) => i.name.toLowerCase().includes(search.toLowerCase()));
+  const filtered = items?.filter(
+    (i) => i.isActive !== false && i.name.toLowerCase().includes(search.toLowerCase()),
+  );
 
   return (
     <div className="flex h-full flex-col gap-4">
