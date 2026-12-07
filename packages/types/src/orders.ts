@@ -108,10 +108,20 @@ export const addOrderItemsSchema = z.object({
 });
 export type AddOrderItemsDto = z.infer<typeof addOrderItemsSchema>;
 
-// Guest self-order from a table's QR code — no account, so a name is the
-// only way staff can tell whose order this is (shown on KDS/order lists).
+const optionalPublicEmailSchema = z.preprocess(
+  (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+  z.string().trim().email("Please enter a valid email").max(120).optional(),
+);
+
+// Guest self-order from a table's QR code — direct menu first, customer
+// details (Name, 10-digit Mobile No., optional Email) captured when placing order.
 export const publicOrderSchema = z.object({
-  guestName: z.string().trim().min(1, "Please enter your name").max(60),
+  guestName: z.string().trim().min(1, "Please enter your name").max(80),
+  customerPhone: z
+    .string()
+    .trim()
+    .regex(/^\d{10}$/, "Mobile number must be exactly 10 digits"),
+  customerEmail: optionalPublicEmailSchema,
   items: z.array(cartItemSchema).min(1),
 });
 export type PublicOrderDto = z.infer<typeof publicOrderSchema>;

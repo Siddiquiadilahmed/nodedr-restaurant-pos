@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { CartItemDto } from '@atlantech-pos/types';
+import type { PublicOrderDto } from '@atlantech-pos/types';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RealtimeGateway } from '../../realtime/realtime.gateway';
@@ -83,9 +83,63 @@ export class PublicMenuService {
     });
   }
 
-  async createOrder(qrToken: string, items: CartItemDto[], guestName: string) {
+  private async resolveOrCreateCustomer(
+    branchId: string,
+    input: { guestName: string; customerPhone?: string; customerEmail?: string },
+  ): Promise<string | undefined> {
+    const name = input.guestName.trim();
+    const phone = input.customerPhone?.trim() || undefined;
+    const email = input.customerEmail?.trim() || undefined;
+
+    if (!phone && !email) return undefined;
+
+    const existing = phone
+      ? await this.prisma.customer.findFirst({
+          where: { branchId, phone },
+          select: { id: true, name: true, email: true },
+        })
+      : null;
+
+    if (existing) {
+      await this.prisma.customer.update({
+        where: { id: existing.id },
+        data: {
+          name: existing.name || name || undefined,
+          email: email || existing.email || undefined,
+        },
+      });
+      return existing.id;
+    }
+
+    const created = await this.prisma.customer.create({
+      data: {
+        branchId,
+        name: name || null,
+        phone: phone ?? null,
+        email: email ?? null,
+      },
+      select: { id: true },
+    });
+    return created.id;
+  }
+
+  async createOrder(qrToken: string, payload: PublicOrderDto) {
     const table = await this.resolveTable(qrToken);
     const branchId = table.floor.branchId;
+    const guestName = payload.guestName.trim();
+    const customerPhone = payload.customerPhone?.trim();
+    const customerEmail = payload.customerEmail?.trim();
+
+    const customerId = await this.resolveOrCreateCustomer(branchId, {
+      guestName,
+      customerPhone,
+      customerEmail,
+    });
+
+    const noteParts = [`QR Table · Name: ${guestName}`];
+    if (customerPhone) noteParts.push(`Phone: ${customerPhone}`);
+    if (customerEmail) noteParts.push(`Email: ${customerEmail}`);
+    const orderNotes = noteParts.join(' · ');
 
     // A guest who already ordered once this visit and scans again to add
     // more (e.g. drinks now, food later) should land on the same tab, not
@@ -95,10 +149,24 @@ export class PublicMenuService {
       where: { branchId, tableId: table.id, status: 'OPEN' },
     });
     if (openOrder) {
-      return this.ordersService.addItems(branchId, openOrder.id, items, {
-        enforceModifierLimits: true,
-        websiteOnly: true,
+      const updated = await this.ordersService.addItems(
+        branchId,
+        openOrder.id,
+        payload.items,
+        {
+          enforceModifierLimits: true,
+          websiteOnly: true,
+        },
+      );
+      await this.prisma.order.update({
+        where: { id: openOrder.id },
+        data: {
+          guestName: openOrder.guestName || guestName,
+          ...(customerId && !openOrder.customerId ? { customerId } : {}),
+          notes: openOrder.notes ? `${openOrder.notes} | ${orderNotes}` : orderNotes,
+        },
       });
+      return updated;
     }
 
     // A guest scanning a QR code has no staff account, but Order.createdById
@@ -127,7 +195,9 @@ export class PublicMenuService {
         type: 'QR_ORDER',
         tableId: table.id,
         guestName,
-        items,
+        customerId,
+        notes: orderNotes,
+        items: payload.items,
       },
       { channel: 'ONLINE' },
     );

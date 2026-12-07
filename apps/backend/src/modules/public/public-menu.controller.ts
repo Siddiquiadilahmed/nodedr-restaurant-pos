@@ -1,7 +1,11 @@
 import { Body, Controller, Get, Param, Post, UsePipes } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { publicOrderSchema, publicRequestSchema } from '@atlantech-pos/types';
+import {
+  publicOrderSchema,
+  publicRequestSchema,
+  type PublicOrderDto,
+} from '@atlantech-pos/types';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { PublicMenuService } from './public-menu.service';
 
@@ -26,8 +30,7 @@ export class PublicMenuController {
   @Post('menu/:qrToken/order')
   @UsePipes(new ZodValidationPipe(publicOrderSchema))
   createOrder(@Param('qrToken') qrToken: string, @Body() body: unknown) {
-    const { items, guestName } = body as { items: never; guestName: string };
-    return this.publicMenuService.createOrder(qrToken, items, guestName);
+    return this.publicMenuService.createOrder(qrToken, body as PublicOrderDto);
   }
 
   @Get('menu/:qrToken/status')

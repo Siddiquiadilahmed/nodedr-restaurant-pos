@@ -1,6 +1,6 @@
 "use client";
 
-import { BellRing, CheckCircle2, Leaf, Minus, Plus, Receipt, UtensilsCrossed } from "lucide-react";
+import { BellRing, CheckCircle2, Leaf, Minus, Plus, Receipt, UtensilsCrossed, X } from "lucide-react";
 import { use, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
@@ -14,6 +14,14 @@ import { useI18n } from "@/lib/i18n/context";
 import { api, ApiError } from "@/lib/api";
 import { playSuccessChime, vibrateSuccess } from "@/lib/celebrate";
 import { formatCurrency } from "@/lib/format";
+
+const QUICK_ITEM_NOTES = [
+  "Extra spicy",
+  "Less spicy",
+  "Less salt",
+  "No onion",
+  "No garlic",
+] as const;
 
 interface PublicMenuItem {
   id: string;
@@ -33,13 +41,14 @@ interface PublicMenuItem {
   }[];
 }
 
-// One cart line = an item plus its chosen options; the same item with
-// different options is a separate line.
+// One cart line = an item plus its chosen options and optional note;
+// different options or notes stay as separate lines so quantities/notes stay accurate.
 interface CartLine {
   key: string;
   menuItemId: string;
   modifierIds: string[];
   label: string;
+  kitchenNote?: string;
   unitPrice: number;
   quantity: number;
 }
@@ -82,28 +91,26 @@ export default function PublicMenuPage({
 }) {
   const { qrToken } = use(params);
   const { t } = useI18n();
-  const nameStorageKey = `qr-guest-name:${qrToken}`;
   const [cart, setCart] = useState<CartLine[]>([]);
   const [pickerItem, setPickerItem] = useState<PublicMenuItem | null>(null);
-  const queryClient = useQueryClient();
-  const [placed, setPlaced] = useState<{ orderNumber: string } | null>(null);
-  const [guestName, setGuestName] = useState("");
-  const [nameDraft, setNameDraft] = useState("");
 
-  // Read any name saved earlier this session after mount, not in the state
-  // initializer — sessionStorage isn't available during server rendering,
-  // so reading it there would make the client's first render disagree with
-  // the server-rendered HTML. This is the legitimate exception the
-  // set-state-in-effect rule carves out for genuine external-system reads
-  // (a browser storage API unavailable until after hydration), not the
-  // derive-state-from-already-available-data anti-pattern it otherwise
-  // flags.
-  useEffect(() => {
-    const saved = sessionStorage.getItem(nameStorageKey);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (saved) setGuestName(saved);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const [noteTarget, setNoteTarget] = useState<{
+    item: PublicMenuItem;
+    modifierIds: string[];
+    label: string;
+    extra: number;
+  } | null>(null);
+  const [selectedChips, setSelectedChips] = useState<string[]>([]);
+  const [customNote, setCustomNote] = useState("");
+
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const queryClient = useQueryClient();
+  const [placed, setPlaced] = useState<{ orderNumber: string; guestName: string } | null>(null);
 
   useEffect(() => {
     if (placed) {
@@ -134,47 +141,95 @@ export default function PublicMenuPage({
   const placeOrder = useMutation({
     mutationFn: () =>
       api.post<{ orderNumber: string }>(`/public/menu/${qrToken}/order`, {
-        guestName,
+        guestName: customerName.trim(),
+        customerPhone: customerPhone.replace(/\D/g, ""),
+        customerEmail: customerEmail.trim() || undefined,
         items: cart.map((l) => ({
           menuItemId: l.menuItemId,
           quantity: l.quantity,
           modifierIds: l.modifierIds,
+          ...(l.kitchenNote ? { kitchenNote: l.kitchenNote } : {}),
         })),
       }),
     onSuccess: (order) => {
-      setPlaced(order);
+      const submittedName = customerName.trim();
+      setPlaced({ orderNumber: order.orderNumber, guestName: submittedName });
       setCart([]);
+      setCheckoutOpen(false);
+      setFormError(null);
       queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
     },
   });
-
-  const confirmName = () => {
-    const trimmed = nameDraft.trim();
-    if (!trimmed) return;
-    sessionStorage.setItem(nameStorageKey, trimmed);
-    setGuestName(trimmed);
-  };
 
   const cartCount = cart.reduce((sum, l) => sum + l.quantity, 0);
   const cartTotal = cart.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
   const quantityOfItem = (itemId: string) =>
     cart.filter((l) => l.menuItemId === itemId).reduce((sum, l) => sum + l.quantity, 0);
 
-  const addLine = (item: PublicMenuItem, modifierIds: string[], label: string, extra: number) => {
-    const key = `${item.id}:${[...modifierIds].sort().join(",")}`;
+  const addLine = (
+    item: PublicMenuItem,
+    modifierIds: string[],
+    label: string,
+    extra: number,
+    kitchenNote?: string,
+  ) => {
+    const cleanNote = kitchenNote?.trim() || undefined;
+    const key = `${item.id}:${[...modifierIds].sort().join(",")}:${cleanNote ?? ""}`;
     setCart((prev) => {
       const existing = prev.find((l) => l.key === key);
-      if (existing) return prev.map((l) => (l.key === key ? { ...l, quantity: l.quantity + 1 } : l));
+      if (existing) {
+        return prev.map((l) => (l.key === key ? { ...l, quantity: l.quantity + 1 } : l));
+      }
       return [
         ...prev,
-        { key, menuItemId: item.id, modifierIds, label, unitPrice: Number(item.price) + extra, quantity: 1 },
+        {
+          key,
+          menuItemId: item.id,
+          modifierIds,
+          label,
+          kitchenNote: cleanNote,
+          unitPrice: Number(item.price) + extra,
+          quantity: 1,
+        },
       ];
     });
+    setNoteTarget(null);
   };
+
+  const openNoteModal = (
+    item: PublicMenuItem,
+    modifierIds: string[],
+    label: string,
+    extra: number,
+  ) => {
+    setSelectedChips([]);
+    setCustomNote("");
+    setNoteTarget({ item, modifierIds, label, extra });
+  };
+
+  const confirmNoteAndAdd = () => {
+    if (!noteTarget) return;
+    const merged = [...selectedChips, customNote.trim()].filter(Boolean).join(", ");
+    addLine(
+      noteTarget.item,
+      noteTarget.modifierIds,
+      noteTarget.label,
+      noteTarget.extra,
+      merged || undefined,
+    );
+  };
+
+  const toggleChip = (chip: string) => {
+    setSelectedChips((prev) =>
+      prev.includes(chip) ? prev.filter((c) => c !== chip) : [...prev, chip],
+    );
+  };
+
   const handleAdd = (item: PublicMenuItem) => {
     if (item.modifierGroups.length > 0) setPickerItem(item);
-    else addLine(item, [], "", 0);
+    else openNoteModal(item, [], "", 0);
   };
+
   const removeOne = (itemId: string) =>
     setCart((prev) => {
       const idx = [...prev].reverse().findIndex((l) => l.menuItemId === itemId);
@@ -184,6 +239,29 @@ export default function PublicMenuPage({
         .map((l, i) => (i === at ? { ...l, quantity: l.quantity - 1 } : l))
         .filter((l) => l.quantity > 0);
     });
+
+  const handleCheckoutSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = customerName.trim();
+    const digitsPhone = customerPhone.replace(/\D/g, "");
+    const trimmedEmail = customerEmail.trim();
+
+    if (!trimmedName) {
+      setFormError("Please enter your name.");
+      return;
+    }
+    if (!/^\d{10}$/.test(digitsPhone)) {
+      setFormError("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setFormError("Please enter a valid email address or leave it blank.");
+      return;
+    }
+
+    setFormError(null);
+    placeOrder.mutate();
+  };
 
   if (error) {
     return (
@@ -205,7 +283,7 @@ export default function PublicMenuPage({
           <CheckCircle2 className="h-10 w-10 text-success" />
         </div>
         <p className="text-lg font-medium text-foreground">
-          {t("order.thankYouName", { name: guestName })}
+          {t("order.thankYouName", { name: placed.guestName })}
         </p>
         <p className="text-sm text-muted-foreground">
           {t("order.thanksMessage", { branch: data?.branchName ?? t("order.theKitchen") })}
@@ -216,49 +294,6 @@ export default function PublicMenuPage({
         <Button variant="outline" className="mt-2" onClick={() => setPlaced(null)}>
           {t("order.orderMore")}
         </Button>
-      </div>
-    );
-  }
-
-  if (!guestName) {
-    return (
-      <div className="relative flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center">
-        <div className="absolute right-4 top-4">
-          <LanguageSwitcher compact />
-        </div>
-        <UtensilsCrossed className="h-8 w-8 text-primary" />
-        {isLoading ? (
-          <Skeleton className="h-7 w-40" />
-        ) : (
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              {data?.branchName}
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">{data?.tableName}</p>
-          </div>
-        )}
-        <form
-          className="flex w-full max-w-xs flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            confirmName();
-          }}
-        >
-          <div className="flex flex-col gap-2 text-left">
-            <Label htmlFor="guest-name">{t("order.whatsYourName")}</Label>
-            <Input
-              id="guest-name"
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              placeholder={t("order.namePlaceholder")}
-              autoFocus
-              maxLength={60}
-            />
-          </div>
-          <Button type="submit" className="h-11" disabled={!nameDraft.trim()}>
-            {t("order.continueToMenu")}
-          </Button>
-        </form>
       </div>
     );
   }
@@ -298,6 +333,9 @@ export default function PublicMenuPage({
                 <div className="flex flex-col divide-y divide-border">
                   {category.items.map((item) => {
                     const quantity = quantityOfItem(item.id);
+                    const itemNotes = cart
+                      .filter((l) => l.menuItemId === item.id && l.kitchenNote)
+                      .map((l) => l.kitchenNote!);
                     return (
                       <div key={item.id} className="flex items-start justify-between gap-4 py-3">
                         <div className="flex items-start gap-2">
@@ -314,6 +352,11 @@ export default function PublicMenuPage({
                             <span className="mt-1 block text-sm font-medium tabular-nums text-foreground">
                               {formatCurrency(item.price)}
                             </span>
+                            {itemNotes.length > 0 && (
+                              <p className="mt-1 text-xs text-primary">
+                                Note: {itemNotes.join(" · ")}
+                              </p>
+                            )}
                           </div>
                         </div>
                         {quantity > 0 ? (
@@ -411,9 +454,159 @@ export default function PublicMenuPage({
             const m = pickerItem.modifierGroups.flatMap((g) => g.modifierGroup.modifiers).find((x) => x.id === id);
             return sum + (m ? Number(m.priceAdjustment) : 0);
           }, 0);
-          addLine(pickerItem, ids, label, extra);
+          openNoteModal(pickerItem, ids, label, extra);
         }}
       />
+
+      {noteTarget && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-background p-5 shadow-xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-semibold text-foreground">{noteTarget.item.name}</h3>
+                <p className="text-xs text-muted-foreground">
+                  Add cooking preference or note (optional)
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => setNoteTarget(null)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              {QUICK_ITEM_NOTES.map((chip) => {
+                const active = selectedChips.includes(chip);
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => toggleChip(chip)}
+                    className={`rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                      active
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-muted/40 text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4 flex flex-col gap-1.5">
+              <Label htmlFor="item-custom-note">Custom note</Label>
+              <Input
+                id="item-custom-note"
+                value={customNote}
+                onChange={(e) => setCustomNote(e.target.value)}
+                placeholder="e.g. extra chutney, medium spicy..."
+                maxLength={120}
+              />
+            </div>
+
+            <div className="mt-5 flex gap-2.5">
+              <Button
+                variant="outline"
+                className="h-11 flex-1"
+                onClick={() =>
+                  addLine(
+                    noteTarget.item,
+                    noteTarget.modifierIds,
+                    noteTarget.label,
+                    noteTarget.extra,
+                  )
+                }
+              >
+                Skip & Add
+              </Button>
+              <Button className="h-11 flex-1" onClick={confirmNoteAndAdd}>
+                Add to Order
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {checkoutOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-background p-5 shadow-xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-semibold text-foreground">Your Details</h3>
+                <p className="text-xs text-muted-foreground">
+                  {cartCount} {cartCount > 1 ? t("order.items") : t("order.item")} ·{" "}
+                  {formatCurrency(cartTotal)}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                onClick={() => setCheckoutOpen(false)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <form onSubmit={handleCheckoutSubmit} className="mt-4 flex flex-col gap-3.5">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="qr-customer-name">Name *</Label>
+                <Input
+                  id="qr-customer-name"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="Enter your name"
+                  maxLength={80}
+                  autoFocus
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="qr-customer-phone">Mobile Number *</Label>
+                <Input
+                  id="qr-customer-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder="10-digit mobile number"
+                  maxLength={10}
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="qr-customer-email">Email (optional)</Label>
+                <Input
+                  id="qr-customer-email"
+                  type="email"
+                  value={customerEmail}
+                  onChange={(e) => setCustomerEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  maxLength={120}
+                />
+              </div>
+
+              {(formError || placeOrder.isError) && (
+                <p className="text-xs text-destructive">
+                  {formError ??
+                    (placeOrder.error instanceof ApiError
+                      ? placeOrder.error.message
+                      : t("order.couldNotPlace"))}
+                </p>
+              )}
+
+              <Button type="submit" className="mt-1 h-11" disabled={placeOrder.isPending}>
+                {placeOrder.isPending ? t("order.placingOrder") : t("order.placeOrder")}
+              </Button>
+            </form>
+          </div>
+        </div>
+      )}
 
       <footer className="border-t border-border px-5 py-6 text-center text-xs text-muted-foreground">
         {t("order.pricesIncludeTax")}
@@ -425,7 +618,10 @@ export default function PublicMenuPage({
             <Button
               className="h-12 flex-1"
               disabled={placeOrder.isPending}
-              onClick={() => placeOrder.mutate()}
+              onClick={() => {
+                setFormError(null);
+                setCheckoutOpen(true);
+              }}
             >
               {placeOrder.isPending
                 ? t("order.placingOrder")
