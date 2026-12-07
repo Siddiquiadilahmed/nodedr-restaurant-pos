@@ -200,6 +200,13 @@ export interface ManagedOrder {
   table: { id: string; name: string | null; number: number } | null;
   customer: Customer | null;
   items: { id: string; nameSnapshot: string; quantity: number }[];
+  kots?: {
+    id: string;
+    status: KotStatusDto;
+    stationId: string | null;
+    readyAt: string | null;
+    servedAt: string | null;
+  }[];
 }
 
 export type OrderTab = "pending" | "active" | "history";
