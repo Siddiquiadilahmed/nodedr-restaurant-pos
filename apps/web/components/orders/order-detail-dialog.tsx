@@ -13,7 +13,7 @@ import { EditBillDialog } from "@/components/orders/edit-bill-dialog";
 import { ReasonDialog } from "@/components/orders/reason-dialog";
 import { hasPermission, useCurrentUser } from "@/hooks/use-auth";
 import { useAcceptOrder, useOrder, useRejectOrder } from "@/hooks/use-orders";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatReadyDuration } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const CANCEL_SOURCE_LABEL = {
@@ -48,6 +48,7 @@ export function OrderDetailDialog({
   const customerName = order?.guestName ?? order?.customer?.name ?? "Walk-in guest";
   const pending = order?.status === "OPEN" && order?.acceptance === "PENDING";
   const canCancel = order?.status === "OPEN" && !pending;
+  const readyTime = order ? formatReadyDuration(order.createdAt, order.kots) : null;
   const run = (fn: () => Promise<unknown>, done: string) =>
     fn().then(
       () => {
@@ -87,6 +88,11 @@ export function OrderDetailDialog({
               <Badge variant="secondary" className="font-normal">
                 {pending ? "Awaiting acceptance" : order.acceptance === "REJECTED" ? "Rejected" : order.status}
               </Badge>
+              {readyTime && (
+                <Badge variant="outline" className="font-normal text-emerald-600 dark:text-emerald-400">
+                  Ready in {readyTime}
+                </Badge>
+              )}
               {order.table && (
                 <span>Table {order.table.name ?? order.table.number}</span>
               )}

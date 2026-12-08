@@ -20,7 +20,7 @@ import {
   type OrderChannel,
   type OrderTab,
 } from "@/hooks/use-orders";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatReadyDuration } from "@/lib/format";
 import { openEntity } from "@/lib/entity-events";
 import { PageHeader } from "@/components/layout/page-header";
 import { cn } from "@/lib/utils";
@@ -214,6 +214,7 @@ function OrderRow({
   const name = order.guestName ?? order.customer?.name ?? "Walk-in guest";
   const summary = order.items.map((i) => `${i.quantity}× ${i.nameSnapshot}`).join(", ");
   const rejected = order.acceptance === "REJECTED";
+  const readyTime = formatReadyDuration(order.createdAt, order.kots);
   return (
     <div
       className={cn(
@@ -255,9 +256,16 @@ function OrderRow({
         <span className="text-sm font-medium tabular-nums text-foreground">
           {formatCurrency(order.totalAmount)}
         </span>
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          <Clock className="h-3 w-3" /> {timeAgo(order.createdAt)}
-        </span>
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          {readyTime && (
+            <span className="font-medium text-emerald-600 dark:text-emerald-400">
+              Ready in {readyTime}
+            </span>
+          )}
+          <span className="flex items-center gap-1">
+            <Clock className="h-3 w-3" /> {timeAgo(order.createdAt)}
+          </span>
+        </div>
       </div>
     </button>
     </div>

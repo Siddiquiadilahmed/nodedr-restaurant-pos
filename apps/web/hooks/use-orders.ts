@@ -161,6 +161,9 @@ export interface OrderDetail {
     status: KotStatusDto;
     printedCount: number;
     rejectReason: string | null;
+    createdAt?: string;
+    readyAt?: string | null;
+    servedAt?: string | null;
     items: { orderItemId: string; status: string }[];
   }[];
   cancelSource: "STAFF" | "CUSTOMER" | "KITCHEN_REJECTED" | "ONLINE_DECLINED" | null;
