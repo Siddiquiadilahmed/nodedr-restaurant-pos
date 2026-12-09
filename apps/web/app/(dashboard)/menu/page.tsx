@@ -291,6 +291,7 @@ export default function MenuPage() {
               <ul className="flex flex-col divide-y divide-border md:hidden">
                 {items.map((item) => {
                   const active = isItemActive(item);
+                  const desc = item.description?.trim();
                   return (
                     <li
                       key={item.id}
@@ -321,6 +322,11 @@ export default function MenuPage() {
                               </Badge>
                             )}
                           </div>
+                          {desc && (
+                            <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
+                              {desc}
+                            </p>
+                          )}
                           <p className="mt-0.5 text-xs text-muted-foreground">
                             {item.category.name}
                             {item.station ? ` · ${item.station.name}` : ""}
@@ -398,6 +404,7 @@ export default function MenuPage() {
                   <TableBody>
                     {items.map((item) => {
                       const active = isItemActive(item);
+                      const desc = item.description?.trim();
                       return (
                         <TableRow key={item.id} className={cn(!active && "opacity-75")}>
                           <TableCell className="font-medium text-foreground">
@@ -414,15 +421,28 @@ export default function MenuPage() {
                                   <UtensilsCrossed className="h-4 w-4" aria-hidden />
                                 </div>
                               )}
-                              {item.isVeg && (
-                                <Leaf className="h-3.5 w-3.5 shrink-0 text-success" />
-                              )}
-                              <span>{item.name}</span>
-                              {!active && (
-                                <Badge variant="secondary" className="text-[11px]">
-                                  Disabled
-                                </Badge>
-                              )}
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  {item.isVeg && (
+                                    <Leaf className="h-3.5 w-3.5 shrink-0 text-success" />
+                                  )}
+                                  <span className="truncate">{item.name}</span>
+                                  {!active && (
+                                    <Badge variant="secondary" className="text-[11px]">
+                                      Disabled
+                                    </Badge>
+                                  )}
+                                </div>
+                                                               {desc && (
+                                  <p
+                                    title={desc}
+                                    className="mt-0.5 max-w-[230px] truncate text-xs font-normal text-muted-foreground"
+                                  >
+                                    {desc}
+                                  </p>
+                                )}
+
+                              </div>
                             </div>
                           </TableCell>
                           <TableCell className="text-muted-foreground">

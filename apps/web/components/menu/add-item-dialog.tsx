@@ -40,6 +40,7 @@ export function AddItemDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [categoryId, setCategoryId] = useState<string>("");
   const [stationId, setStationId] = useState<string>("");
   const [price, setPrice] = useState("");
@@ -59,9 +60,11 @@ export function AddItemDialog({
 
   const reset = () => {
     setName("");
+    setDescription("");
     setCategoryId("");
     setStationId("");
     setPrice("");
+    setHalfPrice("");
     setTaxRatePercent("5");
     setIsVeg(true);
     setImageUrl(undefined);
@@ -91,6 +94,7 @@ export function AddItemDialog({
     createItem.mutate(
       {
         name,
+        description: description.trim() || undefined,
         categoryId,
         stationId: stationId || undefined,
         price: Number(price),
@@ -191,6 +195,18 @@ export function AddItemDialog({
               placeholder="e.g. Margherita Pizza"
               required
               autoFocus
+            />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="item-description">Description</Label>
+            <textarea
+              id="item-description"
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="e.g. Crispy wood-fired crust with fresh mozzarella, tomato sauce, and herbs"
+              className="flex min-h-[72px] w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
             />
           </div>
 
