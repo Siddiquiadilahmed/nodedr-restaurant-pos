@@ -1,7 +1,21 @@
 "use client";
 
 import { BranchNotice } from "@/components/layout/branch-notice";
-import { ChefHat, ClipboardList, Flame, Globe, ReceiptText, Store, Timer, TrendingUp, Trash2, Wallet } from "lucide-react";
+import {
+  ArrowRightLeft,
+  Building2,
+  ChefHat,
+  ClipboardList,
+  Flame,
+  Globe,
+  Layers,
+  ReceiptText,
+  Store,
+  Timer,
+  TrendingUp,
+  Trash2,
+  Wallet,
+} from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { QuickActions } from "@/components/dashboard/quick-actions";
@@ -9,12 +23,17 @@ import { TrendChart } from "@/components/dashboard/trend-chart";
 import { OrderDetailDialog } from "@/components/orders/order-detail-dialog";
 import { RefundDialog } from "@/components/orders/refund-dialog";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBranch } from "@/hooks/use-branch";
 import { useManagedOrders } from "@/hooks/use-orders";
 import { openEntity } from "@/lib/entity-events";
-import { useDashboardSummary, useDashboardTrends } from "@/hooks/use-dashboard";
+import {
+  useDashboardOverview,
+  useDashboardSummary,
+  useDashboardTrends,
+} from "@/hooks/use-dashboard";
 import { formatCurrency } from "@/lib/format";
 import { PageHeader } from "@/components/layout/page-header";
 import { cn } from "@/lib/utils";
@@ -67,10 +86,13 @@ function TableStatusRow({ label, count, dotClass }: { label: string; count: numb
 }
 
 export default function DashboardPage() {
-  const { branchId } = useBranch();
+  const { branchId, setBranchId } = useBranch();
   const { data, isLoading } = useDashboardSummary(branchId);
   const { data: trends, isLoading: trendsLoading } = useDashboardTrends(branchId);
+  const { data: overview, isError: overviewError } = useDashboardOverview(branchId, !!branchId);
   const [viewingOrderId, setViewingOrderId] = useState<string | null>(null);
+
+  const showMainAdminOverview = !overviewError && overview?.canViewMultiBranch;
 
   return (
     <div className="flex flex-col gap-6">
@@ -86,6 +108,110 @@ export default function DashboardPage() {
       <BranchNotice />
 
       <PendingOrdersBanner branchId={branchId} />
+
+      {showMainAdminOverview && overview && (
+        <Card className="flex flex-col gap-4 border-primary/25 p-4 sm:p-6">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <Layers className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-foreground sm:text-lg">
+                  Main Admin — Combined &amp; Branch-Wise Overview
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  All active restaurant branches combined plus individual branch breakdown
+                </p>
+              </div>
+            </div>
+            <Badge variant="secondary" className="w-fit">
+              {overview.branches.length} Active {overview.branches.length === 1 ? "Branch" : "Branches"}
+            </Badge>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-border bg-muted/30 p-3.5">
+              <p className="text-xs font-medium text-muted-foreground">Combined Revenue Today</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground sm:text-2xl">
+                {formatCurrency(overview.combined.todayRevenue)}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border bg-muted/30 p-3.5">
+              <p className="text-xs font-medium text-muted-foreground">Combined Orders Today</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground sm:text-2xl">
+                {overview.combined.todayOrders}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border bg-muted/30 p-3.5">
+              <p className="text-xs font-medium text-muted-foreground">Paid Bills Today</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground sm:text-2xl">
+                {overview.combined.paidOrdersToday}
+              </p>
+            </div>
+            <div className="rounded-xl border border-border bg-muted/30 p-3.5">
+              <p className="text-xs font-medium text-muted-foreground">Combined Active KOTs</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-foreground sm:text-2xl">
+                {overview.combined.activeKitchenQueue}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {overview.branches.map((branchRow) => {
+              const isSelected = branchRow.branchId === branchId;
+              return (
+                <div
+                  key={branchRow.branchId}
+                  className={cn(
+                    "flex flex-col justify-between gap-3 rounded-xl border p-4 transition",
+                    isSelected ? "border-primary bg-primary/5" : "border-border bg-card",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Building2 className="h-4 w-4 text-primary" />
+                      <div>
+                        <p className="text-sm font-semibold text-foreground">{branchRow.branchName}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {branchRow.todayOrders} orders today · {branchRow.paidOrdersToday} paid
+                        </p>
+                      </div>
+                    </div>
+                    {isSelected ? (
+                      <Badge>Active View</Badge>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setBranchId(branchRow.branchId)}
+                        className="gap-1.5"
+                      >
+                        <ArrowRightLeft className="h-3.5 w-3.5" />
+                        Switch
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-border/60 pt-2.5 text-sm">
+                    <span className="text-muted-foreground">Today&apos;s Revenue</span>
+                    <span className="font-semibold tabular-nums text-foreground">
+                      {formatCurrency(branchRow.todayRevenue)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>Active Kitchen Queue</span>
+                    <span className="font-medium tabular-nums text-foreground">
+                      {branchRow.activeKitchenQueue} KOTs
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       <QuickActions />
 
@@ -186,8 +312,6 @@ export default function DashboardPage() {
             {data?.recentOrders.map((order) => {
               const isOnline = ONLINE_ORDER_TYPES.has(order.type);
               return (
-                // A div, not a <button>: the row contains the refund <button>,
-                // and buttons can't nest in HTML.
                 <div
                   key={order.id}
                   role="button"
@@ -218,8 +342,6 @@ export default function DashboardPage() {
                     <span className="font-medium tabular-nums text-foreground">
                       {formatCurrency(order.totalAmount)}
                     </span>
-                    {/* Keep refund clicks/keys (incl. inside its portalled
-                        dialog) from also opening the order details. */}
                     <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                       <RefundDialog
                         branchId={branchId}

@@ -1,9 +1,44 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import type { SessionUser } from '@atlantech-pos/types';
 import { PrismaService } from '../../prisma/prisma.service';
+
+const RESTAURANT_WIDE_ROLES = new Set(['OWNER', 'ADMINISTRATOR']);
 
 @Injectable()
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
+
+  private isRestaurantWide(user?: SessionUser): boolean {
+    if (!user) return false;
+    return RESTAURANT_WIDE_ROLES.has(user.roleName?.toUpperCase() ?? '');
+  }
+
+  private async resolveAccessibleBranches(user: SessionUser) {
+    if (this.isRestaurantWide(user)) {
+      return this.prisma.branch.findMany({
+        where: { restaurantId: user.restaurantId, isActive: true },
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true },
+      });
+    }
+
+    const assignments = await this.prisma.userBranch.findMany({
+      where: { userId: user.id },
+      select: { branchId: true },
+    });
+    const branchIds = assignments.map((a) => a.branchId);
+    if (branchIds.length === 0) return [];
+
+    return this.prisma.branch.findMany({
+      where: {
+        id: { in: branchIds },
+        restaurantId: user.restaurantId,
+        isActive: true,
+      },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    });
+  }
 
   async getSummary(branchId: string) {
     const startOfDay = new Date();
@@ -62,8 +97,6 @@ export class DashboardService {
     const kitchenQueueMap = Object.fromEntries(
       kitchenQueue.map((row) => [row.status, row._count]),
     );
-    // Online = placed by a guest through the website or QR (Order.channel),
-    // everything else was rung up by staff.
     const channels = orderTypeCounts.reduce(
       (acc, row) => {
         if (row.channel === 'ONLINE') {
@@ -113,12 +146,6 @@ export class DashboardService {
       }),
     ]);
 
-    // Local-calendar-day key, not UTC — this server runs on-site at the
-    // restaurant (the whole point of the offline-first/LAN deployment
-    // model), so its local timezone is the restaurant's. toISOString()
-    // would convert to UTC first, shifting "today" onto "yesterday"'s
-    // label for any positive UTC offset (e.g. IST) once local time passes
-    // midnight but UTC hasn't yet.
     const dateKey = (d: Date) =>
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const revenueByDay = new Map<string, number>();
@@ -159,6 +186,87 @@ export class DashboardService {
         date,
         cost: Math.round(cost * 100) / 100,
       })),
+    };
+  }
+
+  async getOverview(user: SessionUser, selectedBranchId?: string) {
+    const accessibleBranches = await this.resolveAccessibleBranches(user);
+    const canViewAllBranches = this.isRestaurantWide(user);
+
+    if (!canViewAllBranches) {
+      throw new ForbiddenException(
+        'Only restaurant administrators can view multi-branch overview',
+      );
+    }
+
+    const startOfDay = new Date();
+    startOfDay.setHours(0, 0, 0, 0);
+
+    const branchRows = await Promise.all(
+      accessibleBranches.map(async (b) => {
+        const [revAgg, orderCount, paidCount, activeKot] = await Promise.all([
+          this.prisma.order.aggregate({
+            where: {
+              branchId: b.id,
+              status: 'PAID',
+              billedAt: { gte: startOfDay },
+            },
+            _sum: { totalAmount: true },
+          }),
+          this.prisma.order.count({
+            where: { branchId: b.id, createdAt: { gte: startOfDay } },
+          }),
+          this.prisma.order.count({
+            where: {
+              branchId: b.id,
+              status: 'PAID',
+              billedAt: { gte: startOfDay },
+            },
+          }),
+          this.prisma.kot.count({
+            where: {
+              order: { branchId: b.id },
+              status: { notIn: ['SERVED', 'CANCELLED'] },
+            },
+          }),
+        ]);
+
+        return {
+          branchId: b.id,
+          branchName: b.name,
+          branchCode: null,
+          todayRevenue: Number(revAgg._sum.totalAmount ?? 0),
+          todayOrders: orderCount,
+          paidOrdersToday: paidCount,
+          activeKitchenQueue: activeKot,
+        };
+      }),
+    );
+
+    const combined = branchRows.reduce(
+      (acc, row) => {
+        acc.todayRevenue += row.todayRevenue;
+        acc.todayOrders += row.todayOrders;
+        acc.paidOrdersToday += row.paidOrdersToday;
+        acc.activeKitchenQueue += row.activeKitchenQueue;
+        return acc;
+      },
+      {
+        todayRevenue: 0,
+        todayOrders: 0,
+        paidOrdersToday: 0,
+        activeKitchenQueue: 0,
+      },
+    );
+
+    return {
+      canViewMultiBranch: true,
+      selectedBranchId: selectedBranchId ?? null,
+      combined: {
+        ...combined,
+        todayRevenue: Math.round(combined.todayRevenue * 100) / 100,
+      },
+      branches: branchRows,
     };
   }
 }

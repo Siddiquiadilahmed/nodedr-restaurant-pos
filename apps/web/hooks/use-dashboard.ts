@@ -46,3 +46,39 @@ export function useDashboardTrends(branchId: string | null) {
     refetchInterval: 60_000,
   });
 }
+
+export interface BranchSalesBreakdownItem {
+  branchId: string;
+  branchName: string;
+  branchCode: string;
+  todayRevenue: number;
+  todayOrders: number;
+  paidOrdersToday: number;
+  activeKitchenQueue: number;
+}
+
+export interface DashboardOverview {
+  canViewMultiBranch: boolean;
+  selectedBranchId: string | null;
+  combined: {
+    todayRevenue: number;
+    todayOrders: number;
+    paidOrdersToday: number;
+    activeKitchenQueue: number;
+  };
+  branches: BranchSalesBreakdownItem[];
+}
+
+export function useDashboardOverview(branchId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: ["dashboard", "overview", branchId],
+    queryFn: () =>
+      api.get<DashboardOverview>(
+        branchId
+          ? `/dashboard/overview?branchId=${encodeURIComponent(branchId)}`
+          : `/dashboard/overview`,
+      ),
+    enabled,
+    refetchInterval: 15_000,
+  });
+}

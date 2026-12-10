@@ -20,7 +20,7 @@ export class DashboardController {
     @CurrentUser() user: SessionUser,
     @Query('branchId') branchId: string,
   ) {
-    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.branchAccess.assertAccess(user, branchId);
     return this.dashboardService.getSummary(branchId);
   }
 
@@ -30,7 +30,19 @@ export class DashboardController {
     @CurrentUser() user: SessionUser,
     @Query('branchId') branchId: string,
   ) {
-    await this.branchAccess.assertAccess(user.restaurantId, branchId);
+    await this.branchAccess.assertAccess(user, branchId);
     return this.dashboardService.getTrends(branchId);
+  }
+
+  @Auth('dashboard.sales.view')
+  @Get('overview')
+  async getOverview(
+    @CurrentUser() user: SessionUser,
+    @Query('branchId') branchId?: string,
+  ) {
+    if (branchId) {
+      await this.branchAccess.assertAccess(user, branchId);
+    }
+    return this.dashboardService.getOverview(user, branchId);
   }
 }

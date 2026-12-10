@@ -1,6 +1,7 @@
 "use client";
 
-import { ImagePlus, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ImagePlus, Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -36,11 +37,11 @@ import {
   type BranchSettings,
   type RestaurantSettings,
 } from "@/hooks/use-settings";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { PageHeader } from "@/components/layout/page-header";
 
 export default function SettingsPage() {
-  const { branchId } = useBranch();
+  const { branchId, setBranchId } = useBranch();
   const { data, isLoading } = useSettings(branchId);
 
   return (
@@ -48,6 +49,12 @@ export default function SettingsPage() {
       <PageHeader title="Settings" description="Restaurant, branch, and staff configuration" />
 
       <SettingsTabs />
+
+      <CreateBranchCard
+        onCreated={(newBranchId) => {
+          setBranchId(newBranchId);
+        }}
+      />
 
       {isLoading || !data ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -71,6 +78,109 @@ export default function SettingsPage() {
 
       <PrinterDiagnosticsCard />
     </div>
+  );
+}
+
+function CreateBranchCard({ onCreated }: { onCreated: (newBranchId: string) => void }) {
+  const queryClient = useQueryClient();
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [phone, setPhone] = useState("");
+  const [gstNumber, setGstNumber] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      toast.error("Please enter a branch name");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const created = await api.post<{ id: string; name: string }>("/branches", {
+        name: trimmedName,
+        address: address.trim() || undefined,
+        phone: phone.trim() || undefined,
+        gstNumber: gstNumber.trim() || undefined,
+      });
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["branches"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-overview"] }),
+      ]);
+
+      setName("");
+      setAddress("");
+      setPhone("");
+      setGstNumber("");
+      toast.success(`Branch "${created.name}" created`);
+      if (created?.id) {
+        onCreated(created.id);
+      }
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not create branch");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Card className="flex flex-col gap-4 p-6">
+      <div>
+        <h2 className="text-[18px] font-medium text-foreground">Add new branch</h2>
+        <p className="text-sm text-muted-foreground">
+          Create a new branch under this restaurant (for example, Kondhwa or Camp) and save it directly
+          to the database.
+        </p>
+      </div>
+      <form onSubmit={onSubmit} className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="new-b-name">Branch name</Label>
+          <Input
+            id="new-b-name"
+            placeholder="e.g. Kondhwa"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="new-b-address">Address</Label>
+          <Input
+            id="new-b-address"
+            placeholder="Kondhwa, Pune"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="new-b-phone">Phone</Label>
+          <Input
+            id="new-b-phone"
+            placeholder="+91 98XXX XXXXX"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="new-b-gst">GST number (optional)</Label>
+          <Input
+            id="new-b-gst"
+            placeholder="27AAAAA0000A1Z5"
+            value={gstNumber}
+            onChange={(e) => setGstNumber(e.target.value)}
+          />
+        </div>
+        <div className="md:col-span-2 lg:col-span-4">
+          <Button type="submit" disabled={isSubmitting} className="gap-1.5">
+            <Plus className="h-4 w-4" />
+            {isSubmitting ? "Creating branch…" : "Add branch"}
+          </Button>
+        </div>
+      </form>
+    </Card>
   );
 }
 
