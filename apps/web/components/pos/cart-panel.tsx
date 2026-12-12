@@ -1,8 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Minus, Pencil, Plus, ShoppingCart, Trash2, X } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -25,6 +32,9 @@ export interface DeliveryDetails {
 }
 
 export function CartPanel({
+  branchId,
+  initialQrMode,
+  onClearInitialQrMode,
   lines,
   orderType,
   onOrderTypeChange,
@@ -48,6 +58,9 @@ export function CartPanel({
   scheduledFor,
   onScheduledForChange,
 }: {
+  branchId?: string | null;
+  initialQrMode?: "TAKEAWAY" | "DELIVERY" | null;
+  onClearInitialQrMode?: () => void;
   lines: CartLine[];
   orderType: PosOrderType;
   onOrderTypeChange: (type: PosOrderType) => void;
@@ -75,6 +88,26 @@ export function CartPanel({
 }) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [draftNote, setDraftNote] = useState("");
+  const [qrModalMode, setQrModalMode] = useState<"TAKEAWAY" | "DELIVERY" | null>(null);
+
+  useEffect(() => {
+    if (!initialQrMode) return;
+    setQrModalMode(initialQrMode);
+    onClearInitialQrMode?.();
+  }, [initialQrMode, onClearInitialQrMode]);
+
+  const handleOrderTypeChange = (value: string) => {
+    const next = value as PosOrderType;
+    onOrderTypeChange(next);
+    if (next === "TAKEAWAY" || next === "DELIVERY") {
+      setQrModalMode(next);
+    }
+  };
+
+  const modeQrUrl =
+    qrModalMode && branchId && typeof window !== "undefined"
+      ? `${window.location.origin}/order/${qrModalMode.toLowerCase()}-${branchId}`
+      : null;
 
   const startEditNote = (line: CartLine) => {
     setEditingKey(line.key);
@@ -96,7 +129,7 @@ export function CartPanel({
 
   return (
     <div className="flex h-full flex-col gap-4">
-      <Tabs value={orderType} onValueChange={(v) => onOrderTypeChange(v as PosOrderType)}>
+      <Tabs value={orderType} onValueChange={handleOrderTypeChange}>
         <TabsList className="w-full">
           <TabsTrigger value="DINE_IN" className="flex-1">
             Dine-in
@@ -344,6 +377,42 @@ export function CartPanel({
               : "Send to kitchen"}
         </Button>
       </div>
+
+      <Dialog open={qrModalMode !== null} onOpenChange={(open) => !open && setQrModalMode(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {qrModalMode === "TAKEAWAY" ? "Takeaway Menu QR" : "Delivery Menu QR"}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col items-center gap-4 py-2">
+            {modeQrUrl ? (
+              <>
+                <div className="rounded-2xl border border-border bg-white p-4">
+                  <QRCodeSVG value={modeQrUrl} size={200} />
+                </div>
+                <p className="max-w-xs break-all text-center text-xs text-muted-foreground">
+                  {modeQrUrl}
+                </p>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => navigator.clipboard?.writeText(modeQrUrl)}
+                  >
+                    Copy Link
+                  </Button>
+                  <Button type="button" onClick={() => window.print()}>
+                    Print
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <p className="py-6 text-sm text-muted-foreground">Select a branch first.</p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -18,8 +18,6 @@ export const kotStatusSchema = z.enum([
   "READY",
   "SERVED",
   "CANCELLED",
-  // Kitchen declined the ticket (distinct from CANCELLED, which is the order
-  // being withdrawn from the floor). Set only through the reject endpoint.
   "REJECTED",
 ]);
 export type KotStatusDto = z.infer<typeof kotStatusSchema>;
@@ -45,15 +43,11 @@ export const cartItemSchema = z.object({
   quantity: z.number().int().positive(),
   kitchenNote: z.string().optional(),
   modifierIds: z.array(z.string()).default([]),
-  // Half / full portion of an item that has a halfPrice. CUSTOM is a
-  // staff-typed price + label (never accepted from customer-facing channels).
   portion: z.enum(["HALF", "FULL", "CUSTOM"]).optional(),
   customPrice: z.number().nonnegative().max(1_000_000).optional(),
   customLabel: z.string().trim().max(40).optional(),
 });
 export type CartItemDto = z.infer<typeof cartItemSchema>;
-
-// --- Delivery (Phase 5) ---------------------------------------------------
 
 export const deliveryStatusSchema = z.enum([
   "UNASSIGNED",
@@ -95,9 +89,7 @@ export const createOrderSchema = z.object({
   customerId: z.string().optional(),
   guestName: z.string().trim().min(1).max(60).optional(),
   notes: z.string().optional(),
-  // Required when type is DELIVERY (validated against the branch's zones).
   delivery: deliveryInfoSchema.optional(),
-  // Scheduled order: ISO time in the future; the kitchen starts then.
   scheduledFor: z.string().datetime().optional(),
   items: z.array(cartItemSchema).min(1),
 });
@@ -113,21 +105,48 @@ const optionalPublicEmailSchema = z.preprocess(
   z.string().trim().email("Please enter a valid email").max(120).optional(),
 );
 
-// Guest self-order from a table's QR code — direct menu first, customer
-// details (Name, 10-digit Mobile No., optional Email) captured when placing order.
-export const publicOrderSchema = z.object({
-  guestName: z.string().trim().min(1, "Please enter your name").max(80),
-  customerPhone: z
-    .string()
-    .trim()
-    .regex(/^\d{10}$/, "Mobile number must be exactly 10 digits"),
-  customerEmail: optionalPublicEmailSchema,
-  items: z.array(cartItemSchema).min(1),
-});
+export const qrOrderModeSchema = z.enum(["TABLE", "TAKEAWAY", "DELIVERY"]);
+export type QrOrderMode = z.infer<typeof qrOrderModeSchema>;
+
+export const deliveryPaymentMethodSchema = z.enum(["COD", "UPI"]);
+export type DeliveryPaymentMethod = z.infer<typeof deliveryPaymentMethodSchema>;
+
+export const publicOrderSchema = z
+  .object({
+    guestName: z.string().trim().min(1, "Please enter your name").max(80),
+    customerPhone: z
+      .string()
+      .trim()
+      .regex(/^\d{10}$/, "Mobile number must be exactly 10 digits"),
+    customerEmail: optionalPublicEmailSchema,
+    orderMode: qrOrderModeSchema.optional(),
+    deliveryAddress: z.string().trim().max(300).optional(),
+    deliveryPincode: z.string().trim().min(3).max(12).optional(),
+    paymentMethod: deliveryPaymentMethodSchema.optional(),
+    items: z.array(cartItemSchema).min(1),
+  })
+  .superRefine((data, ctx) => {
+    if (data.orderMode === "DELIVERY") {
+      if (!data.deliveryAddress || data.deliveryAddress.trim().length < 5) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["deliveryAddress"],
+          message: "Delivery address is required",
+        });
+      }
+    }
+    if (data.orderMode === "DELIVERY" || data.orderMode === "TAKEAWAY") {
+      if (!data.paymentMethod || !["COD", "UPI"].includes(data.paymentMethod)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["paymentMethod"],
+          message: "Please select COD or UPI",
+        });
+      }
+    }
+  });
 export type PublicOrderDto = z.infer<typeof publicOrderSchema>;
 
-// Self-service kiosk order.
-// customerName and customerPhone (exact 10 digits) are required; customerEmail is optional.
 export const kioskServiceTypeSchema = z.enum(["DINE_IN", "TAKEAWAY"]);
 export type KioskServiceType = z.infer<typeof kioskServiceTypeSchema>;
 

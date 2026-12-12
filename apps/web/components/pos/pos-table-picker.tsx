@@ -27,11 +27,6 @@ const STATUS_LABEL: Record<TableStatusDto, string> = {
   OUT_OF_SERVICE: "Out of service",
 };
 
-// A click-to-order table grid, purpose-built for POS: pick a table, land
-// straight in the menu. Deliberately a separate, simpler component from
-// components/tables/table-tile.tsx (no status dropdown, QR, merge, or bill
-// dialog here — that's the Tables page's job) so the Tables tab itself
-// stays untouched.
 export function PosTablePicker({
   floors,
   onSelect,
@@ -40,16 +35,16 @@ export function PosTablePicker({
   onRetry,
   retrying = false,
   onOrderType,
+  onQuickQr,
 }: {
   floors: Floor[];
   onSelect: (table: RestaurantTable) => void;
   isLoading?: boolean;
-  /** The floor request failed: say so, never show it as "no tables". */
   error?: unknown;
   onRetry?: () => void;
   retrying?: boolean;
-  /** Lets the cashier start a takeaway/delivery ticket without picking a table. */
   onOrderType?: (type: "TAKEAWAY" | "DELIVERY") => void;
+  onQuickQr?: (type: "TAKEAWAY" | "DELIVERY") => void;
 }) {
   const [activeFloorId, setActiveFloorId] = useState<string | undefined>(undefined);
   const activeFloor = floors.find((f) => f.id === (activeFloorId ?? floors[0]?.id));
@@ -91,14 +86,20 @@ export function PosTablePicker({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => onOrderType("TAKEAWAY")}
+              onClick={() => {
+                onQuickQr?.("TAKEAWAY");
+                onOrderType("TAKEAWAY");
+              }}
               className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
             >
               <ShoppingBag className="h-4 w-4" /> Takeaway
             </button>
             <button
               type="button"
-              onClick={() => onOrderType("DELIVERY")}
+              onClick={() => {
+                onQuickQr?.("DELIVERY");
+                onOrderType("DELIVERY");
+              }}
               className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
             >
               <Bike className="h-4 w-4" /> Delivery

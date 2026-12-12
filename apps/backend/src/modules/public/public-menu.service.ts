@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PublicOrderDto } from '@atlantech-pos/types';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -23,7 +23,37 @@ export class PublicMenuService {
     return table;
   }
 
+  private async resolveBranchMode(qrToken: string) {
+    const match = /^(takeaway|delivery)-([a-zA-Z0-9_-]+)$/.exec(qrToken);
+    if (!match) return null;
+
+    const mode = match[1] === 'takeaway' ? ('TAKEAWAY' as const) : ('DELIVERY' as const);
+    const branchId = match[2];
+
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      include: { restaurant: true },
+    });
+    if (!branch || !branch.isActive) {
+      throw new NotFoundException('This QR code is not recognized');
+    }
+    return { branch, mode };
+  }
+
   async getMenuByQrToken(qrToken: string) {
+    const branchMode = await this.resolveBranchMode(qrToken);
+    if (branchMode) {
+      const { branch, mode } = branchMode;
+      const categories = await this.menuCategoriesForBranch(branch.id);
+      return {
+        branchName: branch.name,
+        tableName: mode === 'TAKEAWAY' ? 'Takeaway' : 'Delivery',
+        orderMode: mode,
+        allowedPaymentMethods: ['COD', 'UPI'] as const,
+        categories,
+      };
+    }
+
     const table = await this.resolveTable(qrToken);
     const branch = table.floor.branch;
     const categories = await this.menuCategoriesForBranch(branch.id);
@@ -124,6 +154,75 @@ export class PublicMenuService {
   }
 
   async createOrder(qrToken: string, payload: PublicOrderDto) {
+    const branchMode = await this.resolveBranchMode(qrToken);
+    if (branchMode) {
+      const { branch, mode } = branchMode;
+      const branchId = branch.id;
+      const guestName = payload.guestName.trim();
+      const customerPhone = payload.customerPhone.trim();
+      const customerEmail = payload.customerEmail?.trim();
+      const deliveryAddress = payload.deliveryAddress?.trim();
+      const deliveryPincode = payload.deliveryPincode?.trim() || '000000';
+      const paymentMethod = payload.paymentMethod;
+
+      if (mode === 'DELIVERY') {
+        if (!deliveryAddress || deliveryAddress.length < 5) {
+          throw new BadRequestException('Delivery address is required');
+        }
+      }
+
+      if (!paymentMethod || !['COD', 'UPI'].includes(paymentMethod)) {
+        throw new BadRequestException('Only COD and UPI payment options are allowed');
+      }
+
+      const customerId = await this.resolveOrCreateCustomer(branchId, {
+        guestName,
+        customerPhone,
+        customerEmail,
+      });
+
+      const createdById = (
+        await this.prisma.userBranch.findFirst({
+          where: { branchId },
+          orderBy: { userId: 'asc' },
+        })
+      )?.userId;
+      if (!createdById) {
+        throw new NotFoundException('This branch has no staff to receive the order');
+      }
+
+      const noteParts = [
+        mode === 'TAKEAWAY' ? 'QR Takeaway' : 'QR Delivery',
+        `Name: ${guestName}`,
+        `Phone: ${customerPhone}`,
+      ];
+      if (deliveryAddress) noteParts.push(`Address: ${deliveryAddress}`);
+      noteParts.push(`Payment: ${paymentMethod}`);
+      if (customerEmail) noteParts.push(`Email: ${customerEmail}`);
+
+      return this.ordersService.createOrder(
+        branchId,
+        createdById,
+        {
+          type: mode,
+          guestName,
+          customerId,
+          notes: noteParts.join(' · '),
+          ...(mode === 'DELIVERY'
+            ? {
+                delivery: {
+                  address: deliveryAddress!,
+                  pincode: deliveryPincode,
+                  phone: customerPhone,
+                },
+              }
+            : {}),
+          items: payload.items,
+        },
+        { channel: 'ONLINE' },
+      );
+    }
+
     const table = await this.resolveTable(qrToken);
     const branchId = table.floor.branchId;
     const guestName = payload.guestName.trim();
@@ -141,10 +240,6 @@ export class PublicMenuService {
     if (customerEmail) noteParts.push(`Email: ${customerEmail}`);
     const orderNotes = noteParts.join(' · ');
 
-    // A guest who already ordered once this visit and scans again to add
-    // more (e.g. drinks now, food later) should land on the same tab, not
-    // open a second order for the table — mirrors how staff add a round
-    // from the POS for an occupied table.
     const openOrder = await this.prisma.order.findFirst({
       where: { branchId, tableId: table.id, status: 'OPEN' },
     });
@@ -169,11 +264,6 @@ export class PublicMenuService {
       return updated;
     }
 
-    // A guest scanning a QR code has no staff account, but Order.createdById
-    // is a required FK — attribute the order to whoever is on the floor for
-    // this table (assigned waiter), falling back to any staff member linked
-    // to the branch (every branch has at least its owner) so this never
-    // fails for lack of a "system user" that doesn't otherwise exist.
     const createdById =
       table.assignedWaiterId ??
       (
@@ -205,6 +295,11 @@ export class PublicMenuService {
 
   /** Live status of the table's current tab, for the guest's QR page. */
   async getStatus(qrToken: string) {
+    const branchMode = await this.resolveBranchMode(qrToken);
+    if (branchMode) {
+      return { order: null, openRequests: [] };
+    }
+
     const table = await this.resolveTable(qrToken);
     const order = await this.prisma.order.findFirst({
       where: { tableId: table.id, status: { in: ['OPEN', 'BILLED'] } },

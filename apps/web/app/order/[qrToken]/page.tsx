@@ -3,6 +3,7 @@
 import { BellRing, CheckCircle2, Leaf, Minus, Plus, Receipt, UtensilsCrossed, X } from "lucide-react";
 import { use, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { DeliveryPaymentMethod, QrOrderMode } from "@atlantech-pos/types";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { ModifierPickerDialog } from "@/components/pos/modifier-picker-dialog";
 import { PopBurst } from "@/components/order/pop-burst";
@@ -41,8 +42,6 @@ interface PublicMenuItem {
   }[];
 }
 
-// One cart line = an item plus its chosen options and optional note;
-// different options or notes stay as separate lines so quantities/notes stay accurate.
 interface CartLine {
   key: string;
   menuItemId: string;
@@ -81,6 +80,8 @@ interface PublicMenuCategory {
 interface PublicMenuResponse {
   branchName: string;
   tableName: string;
+  orderMode?: QrOrderMode;
+  allowedPaymentMethods?: DeliveryPaymentMethod[];
   categories: PublicMenuCategory[];
 }
 
@@ -107,6 +108,8 @@ export default function PublicMenuPage({
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<DeliveryPaymentMethod>("COD");
   const [formError, setFormError] = useState<string | null>(null);
 
   const queryClient = useQueryClient();
@@ -125,12 +128,25 @@ export default function PublicMenuPage({
     retry: false,
   });
 
-  // Live status of the table's tab and any pending waiter/bill request.
+  const isDelivery = data?.orderMode === "DELIVERY";
+  const isTakeaway = data?.orderMode === "TAKEAWAY";
+  const isBranchOrderMode = isDelivery || isTakeaway;
+  const paymentOptions: DeliveryPaymentMethod[] =
+    data?.allowedPaymentMethods && data.allowedPaymentMethods.length > 0
+      ? data.allowedPaymentMethods
+      : ["COD", "UPI"];
+
+  useEffect(() => {
+    if (paymentOptions.length > 0 && !paymentOptions.includes(paymentMethod)) {
+      setPaymentMethod(paymentOptions[0]);
+    }
+  }, [paymentOptions, paymentMethod]);
+
   const { data: status } = useQuery({
     queryKey: ["public-status", qrToken],
     queryFn: () => api.get<PublicStatus>(`/public/menu/${qrToken}/status`),
     refetchInterval: 8000,
-    enabled: !!data,
+    enabled: !!data && !isBranchOrderMode,
   });
 
   const requestService = useMutation({
@@ -144,6 +160,13 @@ export default function PublicMenuPage({
         guestName: customerName.trim(),
         customerPhone: customerPhone.replace(/\D/g, ""),
         customerEmail: customerEmail.trim() || undefined,
+        ...(data?.orderMode ? { orderMode: data.orderMode } : {}),
+        ...(isBranchOrderMode
+          ? {
+              ...(deliveryAddress.trim() ? { deliveryAddress: deliveryAddress.trim() } : {}),
+              paymentMethod,
+            }
+          : {}),
         items: cart.map((l) => ({
           menuItemId: l.menuItemId,
           quantity: l.quantity,
@@ -157,7 +180,9 @@ export default function PublicMenuPage({
       setCart([]);
       setCheckoutOpen(false);
       setFormError(null);
-      queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
+      if (!isBranchOrderMode) {
+        queryClient.invalidateQueries({ queryKey: ["public-status", qrToken] });
+      }
     },
   });
 
@@ -245,6 +270,7 @@ export default function PublicMenuPage({
     const trimmedName = customerName.trim();
     const digitsPhone = customerPhone.replace(/\D/g, "");
     const trimmedEmail = customerEmail.trim();
+    const trimmedAddress = deliveryAddress.trim();
 
     if (!trimmedName) {
       setFormError("Please enter your name.");
@@ -256,6 +282,14 @@ export default function PublicMenuPage({
     }
     if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setFormError("Please enter a valid email address or leave it blank.");
+      return;
+    }
+    if (isDelivery && trimmedAddress.length < 5) {
+      setFormError("Please enter your delivery address.");
+      return;
+    }
+    if (isBranchOrderMode && !paymentOptions.includes(paymentMethod)) {
+      setFormError("Please select COD or UPI.");
       return;
     }
 
@@ -399,7 +433,7 @@ export default function PublicMenuPage({
         )}
       </main>
 
-      {status && (status.order || status.openRequests.length > 0 || data) && (
+      {!isBranchOrderMode && status && (status.order || status.openRequests.length > 0 || data) && (
         <section className="mx-auto max-w-lg px-5 pb-6">
           {status.order && (
             <div className="mb-4 rounded-2xl border border-border p-4">
@@ -578,6 +612,43 @@ export default function PublicMenuPage({
                   maxLength={10}
                 />
               </div>
+
+              {isBranchOrderMode && (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="qr-delivery-address">
+                      {isDelivery ? "Delivery Address *" : "Delivery Address (optional)"}
+                    </Label>
+                    <Input
+                      id="qr-delivery-address"
+                      value={deliveryAddress}
+                      onChange={(e) => setDeliveryAddress(e.target.value)}
+                      placeholder="House/flat no., street, area, landmark"
+                      maxLength={300}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Label>Payment Method *</Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {paymentOptions.map((method) => (
+                        <button
+                          key={method}
+                          type="button"
+                          onClick={() => setPaymentMethod(method)}
+                          className={`rounded-md border px-3 py-2 text-sm font-medium transition-colors ${
+                            paymentMethod === method
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-background text-foreground"
+                          }`}
+                        >
+                          {method === "COD" ? "COD (Cash on Delivery)" : "UPI"}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="qr-customer-email">Email (optional)</Label>

@@ -47,10 +47,10 @@ function PosPageInner() {
 
   const [lines, setLines] = useState<CartLine[]>([]);
   const [orderType, setOrderType] = useState<PosOrderType>("DINE_IN");
+  const [quickQrMode, setQuickQrMode] = useState<"TAKEAWAY" | "DELIVERY" | null>(null);
   const [delivery, setDelivery] = useState<DeliveryDetails>({ address: "", pincode: "", phone: "" });
   const [scheduledFor, setScheduledFor] = useState("");
   const [tableId, setTableIdRaw] = useState(preselectedTableId);
-  // Unsent cart per table, so switching tables never moves or loses items.
   const [drafts, setDrafts] = useState<Drafts<CartLine>>({});
   const setTableId = (next: string) => {
     if (next === tableId) return;
@@ -64,17 +64,13 @@ function PosPageInner() {
   const [pickerItem, setPickerItem] = useState<MenuItem | null>(null);
   const [activeOrder, setActiveOrder] = useState<CreatedOrder | null>(null);
   const [activeCustomer, setActiveCustomer] = useState<OpenOrder["customer"]>(null);
-  // /pos?tableId=... can change while this page stays mounted.
   const [seenPreselected, setSeenPreselected] = useState(preselectedTableId);
   if (preselectedTableId !== seenPreselected) {
     setSeenPreselected(preselectedTableId);
     if (preselectedTableId && !activeOrder) setTableId(preselectedTableId);
   }
-  // Phones show the menu full-screen and the cart/checkout as an overlay; from
-  // lg up both sit side by side and this flag is ignored.
   const [cartOpen, setCartOpen] = useState(false);
 
-  // Mirror the cart to the customer-facing display (/customer-display).
   useEffect(() => {
     if (activeOrder) return;
     publishDisplay(
@@ -99,9 +95,6 @@ function PosPageInner() {
     orderType === "DINE_IN" ? tableId || null : null,
   );
   const existingOrders = openBillsQuery.data;
-  // A table can carry several open bills; the user picks which one gets the
-  // new items (default: the newest). Until the table's bills are loaded we do
-  // not know whether this is a new bill or a new round, so submitting waits.
   const checkingTable =
     orderType === "DINE_IN" && !!tableId && (openBillsQuery.isPending || openBillsQuery.isFetching);
   const existingOrder =
@@ -263,7 +256,6 @@ function PosPageInner() {
   const resetForNewOrder = () => {
     setActiveOrder(null);
     setCartOpen(false);
-    // The sent cart is gone; other tables' unsent drafts stay.
     setLines([]);
     setSelectedBillId(null);
     setTableIdRaw("");
@@ -274,12 +266,6 @@ function PosPageInner() {
 
   const handleTablePick = (table: RestaurantTable) => setTableId(table.id);
 
-  // Click-to-order: for a fresh dine-in ticket, land on a visual table grid
-  // first — the rest of the flow (menu, cart, bill-or-add-more) is
-  // unchanged once a table's picked. Takeaway orders and orders already
-  // mid-flow (tableId set, or viewing/paying an order) skip straight past
-  // it, same as arriving here from the Tables page's own "New order" link
-  // (?tableId=... pre-fills this and never shows the picker).
   const showTablePicker = orderType === "DINE_IN" && !tableId && !activeOrder;
 
   return (
@@ -307,6 +293,7 @@ function PosPageInner() {
         <Card className="max-h-full overflow-y-auto p-5">
           <PosTablePicker
             onOrderType={setOrderType}
+            onQuickQr={setQuickQrMode}
             floors={floors ?? []}
             onSelect={handleTablePick}
             isLoading={floorsQuery.isLoading || branchLoading}
@@ -346,6 +333,9 @@ function PosPageInner() {
               />
             ) : (
               <CartPanel
+                branchId={branchId}
+                initialQrMode={quickQrMode}
+                onClearInitialQrMode={() => setQuickQrMode(null)}
                 lines={lines}
                 orderType={orderType}
                 onOrderTypeChange={setOrderType}
